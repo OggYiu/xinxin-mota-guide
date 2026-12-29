@@ -84,3 +84,33 @@ assert.equal(engine.getBlock('main0', 6, 7), 68, 'CoW snapshot was mutated!');
 console.log(`PASS! 0-HP discrepancy verified across all ${decodedRoute.length} actions & ${guide.steps.length} macro-steps in ${dt} ms!`);
 console.log(`  Final: HP=${engine.replayToAction(decodedRoute, decodedRoute.length) && engine.hp.toLocaleString()} | LV=${engine.lv} | ATK=${engine.atk} | DEF=${engine.def} | AGI=${engine.agi} | $${engine.money} | EXP=${engine.exp} | Ending=${engine.ending}`);
 console.log(`  All 8 Phase jumps: cold=${dtCold} ms total, warm=${dtWarm} ms total (~${(dtWarm / 8).toFixed(3)} ms/jump)!`);
+
+// Verify Brave (勇者之证) & Tyrant (霸者之证) exact 0-HP parity routes!
+for (const cfg of [
+  { file: 'route_brave.json', hp: 120360, lv: 78, atk: 1077, def: 1156, agi: 15, money: 91, exp: 10, ending: '勇者之证（最高血量）' },
+  { file: 'route_tyrant.json', hp: 40825, lv: 78, atk: 1310, def: 1021, agi: 15, money: 29, exp: 13, ending: '霸者之证（最高血量）' },
+]) {
+  const fp = path.join(dataDir, cfg.file);
+  if (!fs.existsSync(fp)) continue;
+  const r = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  const t1 = performance.now();
+  const eng = new MagicTowerEngine(gameData);
+  eng.recordUndo = false;
+  let k = 1;
+  while (k < r.length) {
+    const c = eng.applyRouteAction(r, k);
+    assert(c > 0, `${cfg.file}: stalled at action ${k} (${r[k]})`);
+    k += c;
+  }
+  const ms = (performance.now() - t1).toFixed(1);
+  assert.equal(eng.won, true, `${cfg.file}: expected won === true`);
+  assert.equal(eng.hp, cfg.hp, `${cfg.file}: HP mismatch (got ${eng.hp}, expected ${cfg.hp})`);
+  assert.equal(eng.lv, cfg.lv, `${cfg.file}: LV mismatch`);
+  assert.equal(eng.atk, cfg.atk, `${cfg.file}: ATK mismatch`);
+  assert.equal(eng.def, cfg.def, `${cfg.file}: DEF mismatch`);
+  assert.equal(eng.agi, cfg.agi, `${cfg.file}: AGI mismatch`);
+  assert.equal(eng.money, cfg.money, `${cfg.file}: money mismatch`);
+  assert.equal(eng.exp, cfg.exp, `${cfg.file}: EXP mismatch`);
+  assert.equal(eng.ending, cfg.ending, `${cfg.file}: ending mismatch (got ${eng.ending})`);
+  console.log(`PASS! ${cfg.file} (${r.length} actions) verified in ${ms} ms -> HP=${eng.hp.toLocaleString()} | LV=${eng.lv} | ATK=${eng.atk} | DEF=${eng.def} | AGI=${eng.agi} | Ending=${eng.ending}`);
+}

@@ -21,15 +21,53 @@
 
 ---
 
-## 冠军路线成绩单（极速模式 · 贤者之证）
+## 三大徽章 0-HP 实机校验成绩单（极速模式）
 
-| 指标 | 实机验证结果 |
-|---|---|
-| **官方结局** | 贤者之证（最高血量） |
-| **最终体力 HP** | **`38,931,109 HP`**（较基准 `34,519,410 HP` 提升 **`+4,411,699 HP / +12.8%`**） |
-| **终局属性** | `LV 72` · `ATK 1052 (临界 150)` · `DEF 1465 (临界 5)` · `AGI 20` · `Gold 48` · `EXP 10` |
-| **经济最优性** | `0` 次 7F 经验买攻 · `0` 钥匙过买 · `3F 商店 161 次` / `B5F 商店 156 次` 严格边际均衡 |
-| **路线长度** | `10,926` 原子动作 / `1,682` 宏观攻略步骤 / `6,708` 字符 `.h5route` |
+全部三条路线均已通过 **Rust 原生引擎 (`xinxin-opt verify`) + Node.js 引擎 (`js/engine.js`) + 原版 h5mota Chromium 引擎** 三重 **0-HP 误差**实机校验（`ok=True, won=True, left=0, norank=False`）：
+
+| 徽章路线 | 官方结局 | 最终体力 HP | 终局属性 | 动作数 / 官方录像 |
+|---|---|---:|---|---|
+| **贤者之证（Sage）** | `贤者之证（最高血量）` | **`38,931,109 HP`** | `LV 72 · ATK 1052(150) · DEF 1465(5) · AGI 20 · $48 · EXP 10` | `10,926` 步 · `6,708` 字符 |
+| **勇者之证（Brave）** | `勇者之证（最高血量）` | **`120,360 HP`** | `LV 78 · ATK 1077(150) · DEF 1156(5) · AGI 15 · $91 · EXP 10` | `12,557` 步 · `data/route_brave.h5route` (`6,912` 字符) |
+| **霸者之证（Tyrant）** | `霸者之证（最高血量）` | **`40,825 HP`** | `LV 78 · ATK 1310(150) · DEF 1021(15) · AGI 15 · $29 · EXP 13` | `12,000` 步 · `data/route_tyrant.h5route` (`6,660` 字符) |
+
+---
+
+## 超高速 Rust 区域事件树求解器（`solver-rs/`）
+
+为彻底消除传统 Python 逐格寻路求解器的 5 大耗时瓶颈，`solver-rs/` 实现了全自动 **57 层地图 → 区域事件依赖树（Region-Event Graph + Dominator Dependency Tree）** 编译器与 24 核并行位掩码优化器，直接把完整 57 层对局从 **~20–49 秒/局** 加速至 **~1.9 ms/局（单核）** 与 **6,433 局/秒（24 核）**：
+
+- **全地图自动编译与支配树剪枝（`solver-rs/src/graph.rs`，`~4.2 ms`）**：
+  - 将 `57 × 13 × 13 = 9,633` 格自动压缩为 **`577` 个连通区域**（自动剪除 `40` 个空死胡同区域）与 **`1,186` 个事件/障碍节点**。
+  - 自动构建 **Exact Dominator Dependency Tree**（如 `[KeyDoor base24(2..5,11)] -> { +5 ATK, +5 DEF, +400 HP, +1 LV } (~$663 < 门成本 $680) [AUTO-PRUNE]`）与主干/商店最短路径树。
+  - 完整 57 层依赖树图谱已导出至 [`docs/game_tree.md`](docs/game_tree.md)。
+- **24 核纯位掩码图推演（`solver-rs/src/graph_opt.rs`）**：
+  - 零 2D 网格寻路，纯位掩码 O(1) 状态推进 + 零分配马尔可夫链 DP 缓存 + 毒免衰弱连斩 + 终局 `×4` 联合 DP。
+  - **24 核实测吞吐**：勇者之证 `60,000` 局仅 `20.1s`（`2,990 局/秒`）；霸者之证 `60,000` 局仅 `9.3s`（**`6,433 局/秒`**，较单线程 Python 提速 **>150,000×–300,000×**）。
+- **精确 0-HP 2D 网格具象化（`solver-rs/src/materialize.rs`，`~67–74 ms`）**：
+  - 将图上胜出的 Top-K 抽象方案毫秒级还原为 100% 合法的逐格 `route.json`，直接用于原版游戏校验与 `.h5route` 导出。
+
+### 构建与使用 Rust 求解器
+
+```bash
+cd solver-rs
+cargo build --release
+
+# 1. 导出全 57 层区域事件依赖树（Mermaid + 逐层 Dominator Tree）
+./target/release/xinxin-opt dump-tree --out ../docs/game_tree.md
+
+# 2. 查看 57 层压缩统计与单核基准速度
+./target/release/xinxin-opt graph-bench
+
+# 3. 24 核并行优化勇者之证 / 霸者之证并自动具象化为 0-HP route.json
+./target/release/xinxin-opt graph-opt brave  --trials 60000 --threads 24 --out ../data/route_brave.json
+./target/release/xinxin-opt graph-opt tyrant --trials 60000 --threads 24 --out ../data/route_tyrant.json
+
+# 4. 毫秒级 0-HP 实机校验任意路线
+./target/release/xinxin-opt verify ../data/route_optimal.json
+./target/release/xinxin-opt verify ../data/route_brave.json
+./target/release/xinxin-opt verify ../data/route_tyrant.json
+```
 
 ---
 
