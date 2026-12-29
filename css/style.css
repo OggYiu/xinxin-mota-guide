@@ -845,28 +845,36 @@ kbd {
 
 .mini-toggle input { accent-color: var(--gold); margin: 0; }
 
-/* Step Timeline List */
+/* Virtualized Step Timeline List */
 .step-list {
   flex: 1;
   min-height: 150px;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  position: relative;
   padding-right: 3px;
 }
 
+.step-list-spacer {
+  position: relative;
+  width: 100%;
+}
+
 .step-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 3px;
+  height: 29px;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 8px;
+  padding: 0 8px;
   border-radius: 7px;
   background: var(--surface-2);
   border: 1px solid transparent;
   cursor: pointer;
   font-size: 11.5px;
-  transition: background 0.12s;
+  will-change: transform;
 }
 
 .step-row:hover { background: var(--surface-3); }

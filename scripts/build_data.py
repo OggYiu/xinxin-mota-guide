@@ -768,7 +768,69 @@ def compile_guide():
             "stepCount": len(p_steps),
         })
 
+    SHOP_IDS = ["moneyShop3F", "moneyShopB5F", "expShop7F", "expShopB7F", "keyShop", "keyAcquirer", "doorShop"]
+    SHOP_IDX = {sid: idx for idx, sid in enumerate(SHOP_IDS)}
+    KIND_IDS = ["battle", "item", "shop", "door", "tool", "npc", "victory"]
+    KIND_IDX = {k: idx for idx, k in enumerate(KIND_IDS)}
+    DIR_CHAR = {"up": "u", "down": "d", "left": "l", "right": "r"}
+
+    # Encode route_optimal.json into ultra-compact RLE string (~14 KB vs 96.6 KB!)
+    tokens = []
+    ri = 0
+    while ri < len(route):
+        act = route[ri]
+        if act in DIR_CHAR:
+            ch = DIR_CHAR[act]
+            run = 1
+            while ri + run < len(route) and route[ri + run] == act:
+                run += 1
+            tokens.append(ch if run == 1 else f"{ch}{run}")
+            ri += run
+            continue
+        if act.startswith("choices:"):
+            tokens.append("c" + act[8:])
+        elif act.startswith("fly:"):
+            tokens.append("f" + str(sim.FLOOR_IDX[act[4:]]))
+        elif act.startswith("shop:"):
+            tokens.append("s" + str(SHOP_IDX[act[5:]]))
+        elif act.startswith("turn:"):
+            tokens.append("t" + DIR_CHAR[act[5:]])
+        elif act == "key:49":
+            tokens.append("k1")
+        elif act == "key:50":
+            tokens.append("k2")
+        elif act == "no":
+            tokens.append("n")
+        else:
+            raise RuntimeError(f"Unknown action for RLE: {act}")
+        ri += 1
+    rle_route = ",".join(tokens)
+
+    # Compact step tuples:
+    # [phase, kindIdx, major01, startIdx, endIdx, floorIdx, x, y, hpDelta, title, refId, [hp, lv, atk, def, agi, money, exp, plv, yk, bk, rk, kd]]
+    compact_steps = []
+    for st in steps:
+        es = st["stats"]
+        ref_id = st.get("enemyId") or st.get("itemId") or st.get("doorId") or st.get("tool") or (
+            "1" if st.get("shopOps") else ""
+        )
+        compact_steps.append([
+            st["phase"],
+            KIND_IDX[st["kind"]],
+            1 if st["major"] else 0,
+            st["startIdx"],
+            st["endIdx"],
+            sim.FLOOR_IDX[st["floor"]],
+            st["x"],
+            st["y"],
+            st["hpDelta"],
+            st["title"],
+            ref_id,
+            [es["hp"], es["lv"], es["atk"], es["def"], es["agi"], es["money"], es["exp"], es["plv"], es["yk"], es["bk"], es["rk"], es["kd"]],
+        ])
+
     guide_data = {
+        "v": 2,
         "meta": {
             "finalHp": s.hp,
             "finalLv": s.lv,
@@ -781,14 +843,17 @@ def compile_guide():
             "stepCount": len(steps),
             "majorCount": sum(1 for st in steps if st["major"]),
         },
+        "shopIds": SHOP_IDS,
+        "kindIds": KIND_IDS,
+        "rleRoute": rle_route,
         "phases": phases_out,
-        "steps": steps,
+        "steps": compact_steps,
     }
 
     out_path = os.path.join(OUT_DIR, "guide_steps.json")
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(guide_data, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"Wrote {out_path} ({os.path.getsize(out_path):,d} bytes)")
+    print(f"Wrote {out_path} ({os.path.getsize(out_path):,d} bytes, rleRoute={len(rle_route):,d} bytes)")
     print(f"Total macro-steps: {len(steps)} (major milestones: {guide_data['meta']['majorCount']})")
     for p in phases_out:
         print(f"  P{p['id']+1} [{p['startStep']:4d}..{p['endStep']:4d}] ({p['stepCount']:3d} steps, act={p['startAction']:5d}) | {p['startHp']:10,d} -> {p['endHp']:10,d} HP | {p['title']}")

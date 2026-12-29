@@ -23,8 +23,27 @@ function roundRect(ctx, x, y, w, h, r) {
 export class SpriteAtlas {
   constructor() {
     this.cache = new Map();
+    this.floorSheetCache = new Map();
     this.bigBossCache = new Map();
     this.heroCache = new Map();
+  }
+
+  /**
+   * Pre-baked 624x624 full 13x13 floor canvas per zone (1 drawImage instead of 169!).
+   */
+  getFloorSheet(zone) {
+    if (this.floorSheetCache.has(zone)) return this.floorSheetCache.get(zone);
+    const c = makeCanvas(TILE_SIZE * 13, TILE_SIZE * 13);
+    const ctx = c.getContext('2d');
+    const t0 = this.getFloorTile(zone, 0);
+    const t1 = this.getFloorTile(zone, 1);
+    for (let y = 0; y < 13; y++) {
+      for (let x = 0; x < 13; x++) {
+        ctx.drawImage((x + y) & 1 ? t1 : t0, x * TILE_SIZE, y * TILE_SIZE);
+      }
+    }
+    this.floorSheetCache.set(zone, c);
+    return c;
   }
 
   getFloorTile(zone, parity) {

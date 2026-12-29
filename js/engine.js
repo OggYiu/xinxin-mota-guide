@@ -116,6 +116,14 @@ export class MagicTowerEngine {
     this.recordUndo = true;
     this.undoStack = [];
     this.onEvent = null; // optional callback ({ type, text, hpDelta, x, y, floor })
+    this.mapVersion = 0;
+    this._cowMaps = new Set();
+    this._cowDisabled = new Set();
+    // Reusable typed buffers for zero-allocation BFS
+    this._bfsPrev = new Int16Array(169);
+    this._bfsDir = new Uint8Array(169);
+    this._bfsQueue = new Uint8Array(169);
+    this._bfsVis = new Uint8Array(169);
     this.reset();
   }
 
@@ -211,19 +219,34 @@ export class MagicTowerEngine {
     this.lastMessage = '欢迎来到新新魔塔 Ver 1.1（极速模式）！按方向键/WASD 或点击格子移动。';
     this.route = ['choices:1'];
     this.undoStack = [];
-    this.dmgCache.clear();
+    this._cowMaps.clear();
+    this._cowDisabled.clear();
+    this.mapVersion += 1;
+  }
+
+  _ensureMutableMap(fid) {
+    if (this._cowMaps.has(fid)) {
+      this.maps[fid] = this.maps[fid].map((r) => r.slice());
+      this._cowMaps.delete(fid);
+    }
+  }
+
+  _ensureMutableDisabled(fid) {
+    if (this._cowDisabled.has(fid)) {
+      this.disabled[fid] = new Set(this.disabled[fid]);
+      this._cowDisabled.delete(fid);
+    }
   }
 
   snapshot() {
-    const maps = {};
-    const disabled = {};
+    // Copy-on-Write: share unchanged floor grids & disabled sets (O(57) refs instead of cloning 741 arrays!)
     for (const fid of this.data.floorIds) {
-      maps[fid] = this.maps[fid].map((r) => r.slice());
-      disabled[fid] = Array.from(this.disabled[fid]);
+      this._cowMaps.add(fid);
+      this._cowDisabled.add(fid);
     }
     return {
-      maps,
-      disabled,
+      maps: { ...this.maps },
+      disabled: { ...this.disabled },
       canFlyFromMap: { ...this.canFlyFromMap },
       canFlyToMap: { ...this.canFlyToMap },
       canUseQuickShopMap: { ...this.canUseQuickShopMap },
@@ -276,9 +299,11 @@ export class MagicTowerEngine {
   }
 
   restore(snap) {
+    this.maps = { ...snap.maps };
+    this.disabled = { ...snap.disabled };
     for (const fid of this.data.floorIds) {
-      this.maps[fid] = snap.maps[fid].map((r) => r.slice());
-      this.disabled[fid] = new Set(snap.disabled[fid]);
+      this._cowMaps.add(fid);
+      this._cowDisabled.add(fid);
     }
     this.canFlyFromMap = { ...snap.canFlyFromMap };
     this.canFlyToMap = { ...snap.canFlyToMap };
@@ -330,6 +355,7 @@ export class MagicTowerEngine {
     this.activeDialog = null;
     this.lastMessage = snap.lastMessage || '';
     this.route = this.route.slice(0, snap.routeLen);
+    this.mapVersion += 1;
   }
 
   pushUndo() {
@@ -365,22 +391,41 @@ export class MagicTowerEngine {
   }
 
   setBlock(fid, x, y, num) {
+    this._ensureMutableMap(fid);
     this.maps[fid][y][x] = num;
-    this.disabled[fid].delete(`${x},${y}`);
+    if (this.disabled[fid].size > 0) {
+      this._ensureMutableDisabled(fid);
+      this.disabled[fid].delete(`${x},${y}`);
+    }
+    this.mapVersion += 1;
   }
 
   removeBlock(fid, x, y) {
+    this._ensureMutableMap(fid);
     this.maps[fid][y][x] = 0;
-    this.disabled[fid].delete(`${x},${y}`);
+    if (this.disabled[fid].size > 0) {
+      this._ensureMutableDisabled(fid);
+      this.disabled[fid].delete(`${x},${y}`);
+    }
+    this.mapVersion += 1;
   }
 
   showBlock(fid, x, y) {
-    this.disabled[fid].delete(`${x},${y}`);
+    if (this.disabled[fid].size > 0) {
+      this._ensureMutableDisabled(fid);
+      this.disabled[fid].delete(`${x},${y}`);
+    }
+    this.mapVersion += 1;
   }
 
   hideBlock(fid, x, y) {
+    this._ensureMutableMap(fid);
     this.maps[fid][y][x] = 0;
-    this.disabled[fid].delete(`${x},${y}`);
+    if (this.disabled[fid].size > 0) {
+      this._ensureMutableDisabled(fid);
+      this.disabled[fid].delete(`${x},${y}`);
+    }
+    this.mapVersion += 1;
   }
 
   enemyDamage(eid) {
@@ -541,6 +586,7 @@ export class MagicTowerEngine {
     this.visited.add(toFid);
     this.activeShop = null;
     this.activeDialog = null;
+    this.mapVersion += 1;
     this.route.push(`fly:${toFid}`);
     this._emit('fly', `传送至 ${fl.title}`);
     return true;
@@ -944,6 +990,7 @@ export class MagicTowerEngine {
     this.x = tx;
     this.y = ty;
     this.visited.add(tf);
+    this.mapVersion += 1;
     this._emit('floor', `进入 ${this.data.floors[tf].title}`);
   }
 
@@ -1507,58 +1554,68 @@ export class MagicTowerEngine {
   }
 
   /**
-   * BFS path on current floor from (this.x, this.y) to (tx, ty).
+   * Zero-allocation flat Int16Array/Uint8Array BFS on current floor from (this.x, this.y) to (tx, ty).
    * Returns array of { x, y, dir } steps, or null if unreachable.
    */
   findFloorPath(tx, ty, allowLava = true) {
     if (tx === this.x && ty === this.y) return [];
     const fid = this.floor;
-    const startKey = `${this.x},${this.y}`;
-    const prev = new Map([[startKey, null]]);
-    const q = [[this.x, this.y]];
-    const dirEntries = Object.entries(DIRS);
+    const startIdx = this.y * 13 + this.x;
+    const goalIdx = ty * 13 + tx;
+    const prev = this._bfsPrev;
+    const pdir = this._bfsDir;
+    const q = this._bfsQueue;
+    prev.fill(-1);
+    prev[startIdx] = startIdx;
 
-    while (q.length > 0) {
-      const [x, y] = q.shift();
-      for (const [dname, [dx, dy]] of dirEntries) {
-        const nx = x + dx;
-        const ny = y + dy;
+    const dxArr = [0, 0, -1, 1];
+    const dyArr = [-1, 1, 0, 0];
+    const dirNames = ['up', 'down', 'left', 'right'];
+    const canLava = Boolean(this.items.shoes || allowLava);
+    const guardMain20 = fid === 'main20' && !this.removedEvents.has('main20:6,2');
+
+    let head = 0;
+    let tail = 0;
+    q[tail++] = startIdx;
+    let found = false;
+
+    while (head < tail) {
+      const cur = q[head++];
+      const cx = cur % 13;
+      const cy = (cur - cx) / 13;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + dxArr[d];
+        const ny = cy + dyArr[d];
         if (nx < 0 || nx >= 13 || ny < 0 || ny >= 13) continue;
-        const k = `${nx},${ny}`;
-        if (nx === tx && ny === ty) {
-          prev.set(k, { x, y, dir: dname });
-          q.length = 0;
+        const nIdx = ny * 13 + nx;
+        if (nIdx === goalIdx) {
+          prev[nIdx] = cur;
+          pdir[nIdx] = d;
+          found = true;
+          head = tail;
           break;
         }
-        if (prev.has(k)) continue;
+        if (prev[nIdx] !== -1) continue;
         const b = this.getBlock(fid, nx, ny);
-        let pass = false;
         if (b === 0) {
-          if (fid === 'main20' && nx === 6 && ny === 2 && !this.removedEvents.has('main20:6,2')) {
-            pass = false;
-          } else {
-            pass = true;
-          }
-        } else if (b === 11 && (this.items.shoes || allowLava)) {
-          pass = true;
+          if (guardMain20 && nx === 6 && ny === 2) continue;
+        } else if (!(b === 11 && canLava)) {
+          continue;
         }
-        if (pass) {
-          prev.set(k, { x, y, dir: dname });
-          q.push([nx, ny]);
-        }
+        prev[nIdx] = cur;
+        pdir[nIdx] = d;
+        q[tail++] = nIdx;
       }
     }
 
-    const goalKey = `${tx},${ty}`;
-    if (!prev.has(goalKey)) return null;
+    if (!found) return null;
     const path = [];
-    let curX = tx;
-    let curY = ty;
-    while (curX !== this.x || curY !== this.y) {
-      const p = prev.get(`${curX},${curY}`);
-      path.push({ x: curX, y: curY, dir: p.dir });
-      curX = p.x;
-      curY = p.y;
+    let cur = goalIdx;
+    while (cur !== startIdx) {
+      const x = cur % 13;
+      const y = (cur - x) / 13;
+      path.push({ x, y, dir: dirNames[pdir[cur]] });
+      cur = prev[cur];
     }
     path.reverse();
     return path;

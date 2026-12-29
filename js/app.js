@@ -1,13 +1,17 @@
 // Main UI Controller for 新新魔塔 Ver 1.1 Playable HTML5 Recreation + Optimal Path Guide
+// Performance-optimized:
+// - 2-fetch compact boot (game_data.json + compact guide_steps.json w/ RLE route; lazy .h5route fetch)
+// - Dirty-checked HUD & Guide DOM updates (cached refs, zero redundant DOM writes on empty walk ticks)
+// - Virtualized recycled-pool Step List (O(1) visible rows, zero 534-node rebuilds or scans!)
 
 import { MagicTowerEngine, SHOP_META } from './engine.js';
 import { getEnemySpecialTags } from './combat.js';
 import { GameRenderer, formatCompactNum } from './renderer.js';
-import { OptimalPathGuide } from './guide.js';
+import { OptimalPathGuide, expandGuideData } from './guide.js';
 
 const CHAMPION_HP = 38931109;
+const STEP_ROW_STRIDE = 33; // 29px row + 4px vertical gap
 
-// Lightweight zero-dependency Web Audio retro SFX synthesizer
 class RetroSfx {
   constructor() {
     this.enabled = false;
@@ -47,12 +51,12 @@ class RetroSfx {
 }
 
 async function boot() {
-  const [gameData, guideData, routeActions, h5routeText] = await Promise.all([
+  // Only 2 compact fetches at startup (lazy-fetch .h5route only when user clicks Copy!)
+  const [gameData, rawGuide] = await Promise.all([
     fetch('data/game_data.json').then((r) => r.json()),
     fetch('data/guide_steps.json').then((r) => r.json()),
-    fetch('data/route_optimal.json').then((r) => r.json()),
-    fetch('data/route_optimal.h5route').then((r) => r.text()),
   ]);
+  const { guideData, routeActions } = expandGuideData(rawGuide, gameData);
 
   const engine = new MagicTowerEngine(gameData);
   const guide = new OptimalPathGuide(engine, guideData, routeActions);
@@ -60,22 +64,225 @@ async function boot() {
   const renderer = new GameRenderer(canvas, engine, guide);
   const sfx = new RetroSfx();
 
-  // Expose debug handle for inspection & Playwright verification
+  // Lazy-loaded .h5route cache
+  let h5routeCache = null;
+
   window.__mota = { engine, guide, renderer, gameData, guideData, routeActions };
 
   let walkQueue = [];
   let walkTimer = null;
-  let lastRenderedPhaseId = -1;
   let victoryShown = false;
 
+  // Cache all hot DOM references once at startup!
   const $ = (id) => document.getElementById(id);
+  const els = {
+    toast: $('toast'),
+    floorZone: $('floor-zone'),
+    floorTitle: $('floor-title'),
+    heroCoords: $('hero-coords'),
+    proofBadge: $('proof-badge'),
+    debuffBadge: $('debuff-badge'),
+    statHp: $('stat-hp'),
+    hpPct: $('hp-target-pct'),
+    hpBarFill: $('hp-bar-fill'),
+    statLv: $('stat-lv'),
+    statAgi: $('stat-agi'),
+    statCri: $('stat-cri'),
+    statAtk: $('stat-atk'),
+    statDef: $('stat-def'),
+    statAc: $('stat-ac'),
+    statDc: $('stat-dc'),
+    statMoney: $('stat-money'),
+    statExp: $('stat-exp'),
+    keyYellow: $('key-yellow'),
+    keyBlue: $('key-blue'),
+    keyRed: $('key-red'),
+    keyGreen: $('key-green'),
+    itemKeydoor: $('item-keydoor'),
+    itemKnife: $('item-knife'),
+    relicFly: $('relic-fly'),
+    relicMagicKey: $('relic-magicKey'),
+    relicPickaxe: $('relic-pickaxe'),
+    relicShoes: $('relic-shoes'),
+    relicAmulet: $('relic-amulet'),
+    relicI337: $('relic-i337'),
+    meta3f: $('meta-3f'),
+    metaB5f: $('meta-b5f'),
+    eventLog: $('event-log'),
+    hoverInfo: $('hover-info'),
+    btnFly: $('btn-fly'),
+    btnShop: $('btn-shop'),
+    btnUndo: $('btn-undo'),
+    flyBanner: $('fly-banner'),
+    flyBannerText: $('fly-banner-text'),
+    btnQuickFlyTarget: $('btn-quick-fly-target'),
+    guideProgress: $('guide-progress-text'),
+    btnSyncStep: $('btn-sync-step'),
+    btnAutoplay: $('btn-autoplay'),
+    guardrailCard: $('guardrail-card'),
+    guardrailHeadline: $('guardrail-headline'),
+    guardrailDetail: $('guardrail-detail'),
+    stepKindBadge: $('step-kind-badge'),
+    stepNumLabel: $('step-num-label'),
+    stepHpDelta: $('step-hp-delta'),
+    stepTitle: $('step-title'),
+    stepDetail: $('step-detail'),
+    stepExpectedStats: $('step-expected-stats'),
+    phaseGrid: $('phase-grid'),
+    phaseSummary: $('phase-summary'),
+    stepList: $('step-list'),
+    modalShop: $('modal-shop'),
+    modalFly: $('modal-fly'),
+    modalBook: $('modal-book'),
+    modalDialog: $('modal-dialog'),
+    modalVictory: $('modal-victory'),
+  };
+
+  // Dirty-checking snapshots so idle/walk ticks do near-zero DOM work
+  const prevHud = {};
+  const prevGuide = {
+    stepIdx: -2,
+    actionIdx: -2,
+    synced: null,
+    autoPlaying: null,
+    phaseId: -1,
+    guardSig: '',
+  };
+  let phaseChipEls = [];
+
+  // Virtualized Step List State (recycled fixed pool of ~22 rows!)
+  const vList = {
+    phaseId: -1,
+    filterMajor: false,
+    ids: [],          // step indices shown in current phase
+    spacer: null,
+    pool: [],         // recycled DOM row objects { el, idxEl, titleEl, hpEl, stepId }
+    scrollRaf: 0,
+  };
+
+  function initVirtualStepList() {
+    const spacer = document.createElement('div');
+    spacer.className = 'step-list-spacer';
+    els.stepList.innerHTML = '';
+    els.stepList.appendChild(spacer);
+    vList.spacer = spacer;
+
+    // Single delegated click listener for all steps (zero per-row listeners!)
+    els.stepList.addEventListener('click', (ev) => {
+      const row = ev.target.closest('.step-row');
+      if (!row || row.dataset.step === undefined) return;
+      const id = Number(row.dataset.step);
+      stopWalkQueue();
+      closeAllModals();
+      guide.jumpToStep(id);
+    });
+
+    els.stepList.addEventListener('scroll', () => {
+      if (!vList.scrollRaf) {
+        vList.scrollRaf = requestAnimationFrame(() => {
+          vList.scrollRaf = 0;
+          paintVirtualRows();
+        });
+      }
+    }, { passive: true });
+  }
+
+  function ensureVirtualPool(needed) {
+    while (vList.pool.length < needed) {
+      const el = document.createElement('div');
+      el.className = 'step-row';
+      const idxEl = document.createElement('span');
+      idxEl.className = 's-idx';
+      const titleEl = document.createElement('span');
+      titleEl.className = 's-title';
+      const hpEl = document.createElement('span');
+      hpEl.className = 's-hp';
+      el.append(idxEl, titleEl, hpEl);
+      vList.spacer.appendChild(el);
+      vList.pool.push({ el, idxEl, titleEl, hpEl, stepId: -1 });
+    }
+  }
+
+  function rebuildVirtualIds(phase) {
+    const ids = [];
+    const majorOnly = guide.filterMajorOnly;
+    for (let id = phase.startStep; id <= phase.endStep; id++) {
+      if (!majorOnly || guideData.steps[id].major || id === guide.stepIdx) {
+        ids.push(id);
+      }
+    }
+    vList.phaseId = phase.id;
+    vList.filterMajor = majorOnly;
+    vList.ids = ids;
+    vList.spacer.style.height = `${ids.length * STEP_ROW_STRIDE}px`;
+  }
+
+  function scrollVirtualToCurrentStep() {
+    const pos = vList.ids.indexOf(guide.stepIdx);
+    if (pos < 0) return;
+    const viewH = els.stepList.clientHeight || 260;
+    const top = pos * STEP_ROW_STRIDE;
+    const curScroll = els.stepList.scrollTop;
+    if (top < curScroll) {
+      els.stepList.scrollTop = Math.max(0, top - STEP_ROW_STRIDE);
+    } else if (top + STEP_ROW_STRIDE > curScroll + viewH) {
+      els.stepList.scrollTop = Math.max(0, top - viewH + STEP_ROW_STRIDE * 2);
+    }
+  }
+
+  function paintVirtualRows() {
+    const total = vList.ids.length;
+    const viewH = els.stepList.clientHeight || 260;
+    const scrollTop = els.stepList.scrollTop;
+    const overscan = 3;
+    const first = Math.max(0, Math.floor(scrollTop / STEP_ROW_STRIDE) - overscan);
+    const visibleCount = Math.ceil(viewH / STEP_ROW_STRIDE) + overscan * 2 + 1;
+    const last = Math.min(total, first + visibleCount);
+    const count = last - first;
+
+    ensureVirtualPool(count);
+
+    const curStep = guide.stepIdx;
+    for (let i = 0; i < count; i++) {
+      const rowPos = first + i;
+      const stepId = vList.ids[rowPos];
+      const st = guideData.steps[stepId];
+      const slot = vList.pool[i];
+
+      slot.el.style.display = 'flex';
+      slot.el.style.transform = `translateY(${rowPos * STEP_ROW_STRIDE}px)`;
+
+      const cls = `step-row${st.major ? ' major' : ''}${stepId < curStep ? ' done' : ''}${stepId === curStep ? ' current' : ''}`;
+      if (slot.el.className !== cls) slot.el.className = cls;
+
+      if (slot.stepId !== stepId) {
+        slot.stepId = stepId;
+        slot.el.dataset.step = String(stepId);
+        slot.idxEl.textContent = `#${stepId + 1}`;
+        slot.titleEl.textContent = st.title;
+        if (st.hpDelta > 0) {
+          slot.hpEl.textContent = `+${formatCompactNum(st.hpDelta)}`;
+          slot.hpEl.className = 's-hp pos';
+        } else if (st.hpDelta < 0) {
+          slot.hpEl.textContent = formatCompactNum(st.hpDelta);
+          slot.hpEl.className = 's-hp neg';
+        } else {
+          slot.hpEl.textContent = '';
+          slot.hpEl.className = 's-hp';
+        }
+      }
+    }
+
+    for (let i = count; i < vList.pool.length; i++) {
+      vList.pool[i].el.style.display = 'none';
+    }
+  }
 
   function showToast(msg) {
-    const t = $('toast');
-    t.textContent = msg;
-    t.classList.remove('hidden');
-    clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.add('hidden'), 2400);
+    els.toast.textContent = msg;
+    els.toast.classList.remove('hidden');
+    clearTimeout(els.toast._timer);
+    els.toast._timer = setTimeout(() => els.toast.classList.add('hidden'), 2400);
   }
 
   function stopWalkQueue() {
@@ -84,7 +291,6 @@ async function boot() {
     walkTimer = null;
   }
 
-  // Subscribe to engine events for floating popups, SFX, and modals
   engine.onEvent = (ev) => {
     if (ev.type === 'battle') {
       sfx.play(ev.hpDelta >= 0 ? 'heal' : 'battle');
@@ -111,106 +317,134 @@ async function boot() {
     }
   };
 
+  function setIfChanged(key, val, apply) {
+    if (prevHud[key] !== val) {
+      prevHud[key] = val;
+      apply(val);
+    }
+  }
+
   function updateHUD() {
     const e = engine;
-    const fl = gameData.floors[e.floor];
-    const zoneTag = $('floor-zone');
-    if (e.floor.startsWith('MOTA')) {
-      zoneTag.textContent = '魔塔隐藏层';
-      zoneTag.className = 'zone-tag mota';
-    } else if (e.floor.startsWith('base')) {
-      zoneTag.textContent = '地下层';
-      zoneTag.className = 'zone-tag base';
-    } else {
-      zoneTag.textContent = '主塔';
-      zoneTag.className = 'zone-tag';
-    }
 
-    $('floor-title').textContent = fl.title;
-    $('hero-coords').textContent = `(${e.x}, ${e.y})`;
+    setIfChanged('floor', e.floor, (fid) => {
+      const fl = gameData.floors[fid];
+      if (fid.startsWith('MOTA')) {
+        els.floorZone.textContent = '魔塔隐藏层';
+        els.floorZone.className = 'zone-tag mota';
+      } else if (fid.startsWith('base')) {
+        els.floorZone.textContent = '地下层';
+        els.floorZone.className = 'zone-tag base';
+      } else {
+        els.floorZone.textContent = '主塔';
+        els.floorZone.className = 'zone-tag';
+      }
+      els.floorTitle.textContent = fl.title;
+    });
 
-    // Proof badge
-    const pb = $('proof-badge');
-    if (e.proof && e.proofType) {
-      const names = { sage: '贤者之证', brave: '勇者之证', tyrant: '霸者之证' };
-      pb.textContent = `✦ ${names[e.proofType]} Lv${e.proofLv}`;
-      pb.className = `proof-badge ${e.proofType}`;
-    } else if (e.items.proof_sage || e.items.proof_brave || e.items.proof_tyrant) {
-      pb.textContent = '待鉴定神秘徽章';
-      pb.className = 'proof-badge none';
-    } else {
-      pb.textContent = '未鉴定徽章';
-      pb.className = 'proof-badge none';
-    }
+    const coordStr = `(${e.x}, ${e.y})`;
+    setIfChanged('coords', coordStr, (v) => { els.heroCoords.textContent = v; });
 
-    const db = $('debuff-badge');
-    if (e.poison) {
-      db.textContent = '☠️ 中毒 (-5/步)';
-      db.className = 'debuff-badge poison';
-    } else if (e.weak) {
-      db.textContent = '⚡ 衰弱 (属性减半)';
-      db.className = 'debuff-badge weak';
-    } else {
-      db.className = 'debuff-badge hidden';
-    }
+    const proofKey = e.proof ? `${e.proofType}:${e.proofLv}` :
+      (e.items.proof_sage || e.items.proof_brave || e.items.proof_tyrant ? 'pending' : 'none');
+    setIfChanged('proof', proofKey, () => {
+      if (e.proof && e.proofType) {
+        const names = { sage: '贤者之证', brave: '勇者之证', tyrant: '霸者之证' };
+        els.proofBadge.textContent = `✦ ${names[e.proofType]} Lv${e.proofLv}`;
+        els.proofBadge.className = `proof-badge ${e.proofType}`;
+      } else if (proofKey === 'pending') {
+        els.proofBadge.textContent = '待鉴定神秘徽章';
+        els.proofBadge.className = 'proof-badge none';
+      } else {
+        els.proofBadge.textContent = '未鉴定徽章';
+        els.proofBadge.className = 'proof-badge none';
+      }
+    });
 
-    $('stat-hp').textContent = e.hp.toLocaleString();
-    const pct = Math.min(100, (e.hp / CHAMPION_HP) * 100);
-    $('hp-target-pct').textContent = `${pct.toFixed(pct >= 10 ? 1 : 2)}%`;
-    $('hp-bar-fill').style.width = `${Math.max(1.5, Math.min(100, Math.pow(e.hp / CHAMPION_HP, 0.32) * 100))}%`;
+    const debuffKey = e.poison ? 'poison' : e.weak ? 'weak' : 'none';
+    setIfChanged('debuff', debuffKey, (dk) => {
+      if (dk === 'poison') {
+        els.debuffBadge.textContent = '☠️ 中毒 (-5/步)';
+        els.debuffBadge.className = 'debuff-badge poison';
+      } else if (dk === 'weak') {
+        els.debuffBadge.textContent = '⚡ 衰弱 (属性减半)';
+        els.debuffBadge.className = 'debuff-badge weak';
+      } else {
+        els.debuffBadge.className = 'debuff-badge hidden';
+      }
+    });
 
-    $('stat-lv').textContent = e.lv;
-    $('stat-agi').textContent = e.agi;
-    $('stat-cri').textContent = e.cri;
-    $('stat-atk').textContent = e.atk;
-    $('stat-def').textContent = e.def;
-    $('stat-ac').textContent = `临界 ${e.atkCritical}`;
-    $('stat-dc').textContent = `临界 ${e.defCritical}`;
-    $('stat-money').textContent = e.money.toLocaleString();
-    $('stat-exp').textContent = e.exp.toLocaleString();
+    setIfChanged('hp', e.hp, (hp) => {
+      els.statHp.textContent = hp.toLocaleString();
+      const pct = Math.min(100, (hp / CHAMPION_HP) * 100);
+      els.hpPct.textContent = `${pct.toFixed(pct >= 10 ? 1 : 2)}%`;
+      els.hpBarFill.style.width = `${Math.max(1.5, Math.min(100, Math.pow(hp / CHAMPION_HP, 0.32) * 100))}%`;
+    });
 
-    $('key-yellow').textContent = e.items.yellowKey;
-    $('key-blue').textContent = e.items.blueKey;
-    $('key-red').textContent = e.items.redKey;
-    $('key-green').textContent = e.items.greenKey;
-    $('item-keydoor').textContent = e.items.keydoor;
-    $('item-knife').textContent = e.items.knife;
+    setIfChanged('lv', e.lv, (v) => { els.statLv.textContent = v; });
+    setIfChanged('agi', e.agi, (v) => { els.statAgi.textContent = v; });
+    setIfChanged('cri', e.cri, (v) => { els.statCri.textContent = v; });
+    setIfChanged('atk', e.atk, (v) => { els.statAtk.textContent = v; });
+    setIfChanged('def', e.def, (v) => { els.statDef.textContent = v; });
+    setIfChanged('ac', e.atkCritical, (v) => { els.statAc.textContent = `临界 ${v}`; });
+    setIfChanged('dc', e.defCritical, (v) => { els.statDc.textContent = `临界 ${v}`; });
+    setIfChanged('money', e.money, (v) => { els.statMoney.textContent = v.toLocaleString(); });
+    setIfChanged('exp', e.exp, (v) => { els.statExp.textContent = v.toLocaleString(); });
 
-    const setRelic = (id, on) => $(id).classList.toggle('off', !on);
-    setRelic('relic-fly', e.items.fly > 0);
-    setRelic('relic-magicKey', e.items.magicKey > 0);
-    setRelic('relic-pickaxe', e.items.pickaxe > 0);
-    setRelic('relic-shoes', e.items.shoes > 0);
-    setRelic('relic-amulet', e.items.magic_amulet > 0);
-    setRelic('relic-i337', e.items.I337 > 0);
+    setIfChanged('yk', e.items.yellowKey, (v) => { els.keyYellow.textContent = v; });
+    setIfChanged('bk', e.items.blueKey, (v) => { els.keyBlue.textContent = v; });
+    setIfChanged('rk', e.items.redKey, (v) => { els.keyRed.textContent = v; });
+    setIfChanged('gk', e.items.greenKey, (v) => { els.keyGreen.textContent = v; });
+    setIfChanged('kd', e.items.keydoor, (v) => { els.itemKeydoor.textContent = v; });
+    setIfChanged('kn', e.items.knife, (v) => { els.itemKnife.textContent = v; });
 
-    $('meta-3f').textContent = e.shop3fTimes;
-    $('meta-b5f').textContent = e.shopB5fTimes;
-    $('event-log').textContent = e.lastMessage;
+    const relicBits =
+      (e.items.fly > 0 ? 1 : 0) |
+      (e.items.magicKey > 0 ? 2 : 0) |
+      (e.items.pickaxe > 0 ? 4 : 0) |
+      (e.items.shoes > 0 ? 8 : 0) |
+      (e.items.magic_amulet > 0 ? 16 : 0) |
+      (e.items.I337 > 0 ? 32 : 0);
+    setIfChanged('relics', relicBits, (bits) => {
+      els.relicFly.classList.toggle('off', !(bits & 1));
+      els.relicMagicKey.classList.toggle('off', !(bits & 2));
+      els.relicPickaxe.classList.toggle('off', !(bits & 4));
+      els.relicShoes.classList.toggle('off', !(bits & 8));
+      els.relicAmulet.classList.toggle('off', !(bits & 16));
+      els.relicI337.classList.toggle('off', !(bits & 32));
+    });
 
-    $('btn-fly').disabled = !e.canFlyFrom(e.floor);
-    $('btn-shop').disabled = !e.canUseQuickShop() || e.shopsVisited.size === 0;
-    $('btn-undo').disabled = e.undoStack.length === 0;
+    setIfChanged('s3f', e.shop3fTimes, (v) => { els.meta3f.textContent = v; });
+    setIfChanged('sb5f', e.shopB5fTimes, (v) => { els.metaB5f.textContent = v; });
+    setIfChanged('msg', e.lastMessage, (v) => { els.eventLog.textContent = v; });
 
-    // Fly hint banner on canvas when target is on another flyable floor
+    const canFly = e.canFlyFrom(e.floor);
+    setIfChanged('canFly', canFly, (v) => { els.btnFly.disabled = !v; });
+    const canShop = e.canUseQuickShop() && e.shopsVisited.size > 0;
+    setIfChanged('canShop', canShop, (v) => { els.btnShop.disabled = !v; });
+    const canUndo = e.undoStack.length > 0;
+    setIfChanged('canUndo', canUndo, (v) => { els.btnUndo.disabled = !v; });
+
+    // Fly hint banner on canvas
     const ct = renderer.showGuideOverlay ? guide.getCanvasTarget() : null;
-    const fb = $('fly-banner');
-    if (ct && ct.isFlyHint && ct.targetFloor) {
-      $('fly-banner-text').textContent = `攻略目标在 ${gameData.floors[ct.targetFloor].title}`;
-      $('btn-quick-fly-target').dataset.floor = ct.targetFloor;
-      fb.classList.remove('hidden');
-    } else {
-      fb.classList.add('hidden');
-    }
+    const flyTargetFloor = ct && ct.isFlyHint && ct.targetFloor ? ct.targetFloor : '';
+    setIfChanged('flyBanner', flyTargetFloor, (tf) => {
+      if (tf) {
+        els.flyBannerText.textContent = `攻略目标在 ${gameData.floors[tf].title}`;
+        els.btnQuickFlyTarget.dataset.floor = tf;
+        els.flyBanner.classList.remove('hidden');
+      } else {
+        els.flyBanner.classList.add('hidden');
+      }
+    });
 
-    // Open NPC/Shop modals automatically during manual play (not during Auto-Play)
     if (!guide.autoPlaying) {
       if (e.activeShop) {
         renderShopModal();
-        $('modal-shop').classList.remove('hidden');
+        els.modalShop.classList.remove('hidden');
       } else if (e.activeDialog) {
         renderDialogModal();
-        $('modal-dialog').classList.remove('hidden');
+        els.modalDialog.classList.remove('hidden');
       }
     }
 
@@ -226,88 +460,96 @@ async function boot() {
     const st = guide.currentStep;
     const phase = guide.currentPhase;
 
-    $('guide-progress-text').textContent =
-      `步骤 ${Math.min(guide.stepIdx + 1, guideData.steps.length)} / ${guideData.steps.length.toLocaleString()} · 动作 ${guide.actionIdx.toLocaleString()} / ${routeActions.length.toLocaleString()}`;
-
-    $('btn-sync-step').classList.toggle('hidden', guide.synced);
-
-    const apBtn = $('btn-autoplay');
-    apBtn.textContent = guide.autoPlaying ? '⏸ 暂停演示' : '▶ 自动演示';
-    apBtn.classList.toggle('playing', guide.autoPlaying);
-
-    // Guardrail card
-    const gr = guide.evaluateGuardrail();
-    const gcard = $('guardrail-card');
-    gcard.className = `guardrail-card ${gr.status}`;
-    $('guardrail-headline').textContent = gr.headline;
-    $('guardrail-detail').textContent = gr.detail;
-
-    // Current step card
-    if (st) {
-      const kb = $('step-kind-badge');
-      const kindMap = {
-        battle: '战斗', item: '拾取', shop: '商店', door: '开门',
-        tool: '道具', npc: '事件', victory: '通关',
-      };
-      kb.textContent = kindMap[st.kind] || st.kind;
-      kb.className = `kind-badge ${st.kind}`;
-      $('step-num-label').textContent = `#${st.id + 1} · ${gameData.floors[st.floor]?.title || st.floor}`;
-      const hd = $('step-hp-delta');
-      if (st.hpDelta > 0) {
-        hd.textContent = `+${st.hpDelta.toLocaleString()} HP`;
-        hd.className = 'hp-delta pos';
-      } else if (st.hpDelta < 0) {
-        hd.textContent = `${st.hpDelta.toLocaleString()} HP`;
-        hd.className = 'hp-delta neg';
-      } else {
-        hd.textContent = '';
-        hd.className = 'hp-delta';
-      }
-      $('step-title').textContent = st.title;
-      $('step-detail').textContent = st.detail;
-      const es = st.stats;
-      $('step-expected-stats').innerHTML =
-        `<span>预期：HP <b>${es.hp.toLocaleString()}</b></span>` +
-        `<span>LV ${es.lv}</span>` +
-        `<span>ATK ${es.atk}</span>` +
-        `<span>DEF ${es.def}</span>` +
-        `<span>AGI ${es.agi}</span>` +
-        `<span>$${es.money}</span>`;
-    } else {
-      $('step-title').textContent = '🎉 全部 1,682 步最优路线已完成！';
-      $('step-detail').textContent = '已达成 38,931,109 HP 贤者之证（最高血量）真结局。';
-      $('step-hp-delta').textContent = '38,931,109 HP';
-      $('step-hp-delta').className = 'hp-delta pos';
-      $('step-expected-stats').innerHTML = '';
+    if (prevGuide.stepIdx !== guide.stepIdx || prevGuide.actionIdx !== guide.actionIdx) {
+      els.guideProgress.textContent =
+        `步骤 ${Math.min(guide.stepIdx + 1, guideData.steps.length)} / ${guideData.steps.length.toLocaleString()} · 动作 ${guide.actionIdx.toLocaleString()} / ${routeActions.length.toLocaleString()}`;
+      prevGuide.actionIdx = guide.actionIdx;
     }
 
-    // Highlight active phase chip
-    document.querySelectorAll('.phase-chip').forEach((el) => {
-      el.classList.toggle('active', Number(el.dataset.phase) === phase.id);
-    });
-    $('phase-summary').textContent = `${phase.title}：${phase.summary}`;
+    if (prevGuide.synced !== guide.synced) {
+      prevGuide.synced = guide.synced;
+      els.btnSyncStep.classList.toggle('hidden', guide.synced);
+    }
 
-    // Re-render phase step list when phase changes or filter changes
-    if (lastRenderedPhaseId !== phase.id) {
-      lastRenderedPhaseId = phase.id;
-      renderStepList(phase);
-    } else {
-      // Lightweight active-row highlight update
-      document.querySelectorAll('.step-row').forEach((row) => {
-        const sid = Number(row.dataset.step);
-        row.classList.toggle('done', sid < guide.stepIdx);
-        row.classList.toggle('current', sid === guide.stepIdx);
-      });
-      const curRow = document.querySelector('.step-row.current');
-      if (curRow && !guide.autoPlaying) {
-        curRow.scrollIntoView({ block: 'nearest' });
+    if (prevGuide.autoPlaying !== guide.autoPlaying) {
+      prevGuide.autoPlaying = guide.autoPlaying;
+      els.btnAutoplay.textContent = guide.autoPlaying ? '⏸ 暂停演示' : '▶ 自动演示';
+      els.btnAutoplay.classList.toggle('playing', guide.autoPlaying);
+    }
+
+    // Guardrail card (dirty-checked!)
+    const gr = guide.evaluateGuardrail();
+    const gSig = `${gr.status}|${gr.headline}|${gr.detail}`;
+    if (prevGuide.guardSig !== gSig) {
+      prevGuide.guardSig = gSig;
+      els.guardrailCard.className = `guardrail-card ${gr.status}`;
+      els.guardrailHeadline.textContent = gr.headline;
+      els.guardrailDetail.textContent = gr.detail;
+    }
+
+    // Current step card + Virtual step list (ONLY update when stepIdx or phase actually changes!)
+    const stepChanged = prevGuide.stepIdx !== guide.stepIdx;
+    const phaseChanged = prevGuide.phaseId !== phase.id;
+
+    if (stepChanged) {
+      prevGuide.stepIdx = guide.stepIdx;
+      if (st) {
+        const kindMap = {
+          battle: '战斗', item: '拾取', shop: '商店', door: '开门',
+          tool: '道具', npc: '事件', victory: '通关',
+        };
+        els.stepKindBadge.textContent = kindMap[st.kind] || st.kind;
+        els.stepKindBadge.className = `kind-badge ${st.kind}`;
+        els.stepNumLabel.textContent = `#${st.id + 1} · ${gameData.floors[st.floor]?.title || st.floor}`;
+        if (st.hpDelta > 0) {
+          els.stepHpDelta.textContent = `+${st.hpDelta.toLocaleString()} HP`;
+          els.stepHpDelta.className = 'hp-delta pos';
+        } else if (st.hpDelta < 0) {
+          els.stepHpDelta.textContent = `${st.hpDelta.toLocaleString()} HP`;
+          els.stepHpDelta.className = 'hp-delta neg';
+        } else {
+          els.stepHpDelta.textContent = '';
+          els.stepHpDelta.className = 'hp-delta';
+        }
+        els.stepTitle.textContent = st.title;
+        els.stepDetail.textContent = st.detail;
+        const es = st.stats;
+        els.stepExpectedStats.textContent =
+          `预期：HP ${es.hp.toLocaleString()} · LV ${es.lv} · ATK ${es.atk} · DEF ${es.def} · AGI ${es.agi} · $${es.money}`;
+      } else {
+        els.stepTitle.textContent = '🎉 全部 1,682 步最优路线已完成！';
+        els.stepDetail.textContent = '已达成 38,931,109 HP 贤者之证（最高血量）真结局。';
+        els.stepHpDelta.textContent = '38,931,109 HP';
+        els.stepHpDelta.className = 'hp-delta pos';
+        els.stepExpectedStats.textContent = '';
       }
+    }
+
+    if (phaseChanged) {
+      if (prevGuide.phaseId >= 0 && phaseChipEls[prevGuide.phaseId]) {
+        phaseChipEls[prevGuide.phaseId].classList.remove('active');
+      }
+      if (phaseChipEls[phase.id]) {
+        phaseChipEls[phase.id].classList.add('active');
+      }
+      prevGuide.phaseId = phase.id;
+      els.phaseSummary.textContent = `${phase.title}：${phase.summary}`;
+      rebuildVirtualIds(phase);
+    } else if (vList.filterMajor !== guide.filterMajorOnly) {
+      rebuildVirtualIds(phase);
+    }
+
+    if (stepChanged || phaseChanged) {
+      if (!guide.autoPlaying || phaseChanged) {
+        scrollVirtualToCurrentStep();
+      }
+      paintVirtualRows();
     }
   }
 
   function renderPhaseGrid() {
-    const grid = $('phase-grid');
-    grid.innerHTML = '';
+    els.phaseGrid.innerHTML = '';
+    phaseChipEls = [];
     for (const p of guideData.phases) {
       const btn = document.createElement('button');
       btn.className = 'phase-chip';
@@ -319,33 +561,9 @@ async function boot() {
         closeAllModals();
         guide.jumpToPhase(p.id);
       });
-      grid.appendChild(btn);
+      els.phaseGrid.appendChild(btn);
+      phaseChipEls.push(btn);
     }
-  }
-
-  function renderStepList(phase) {
-    const list = $('step-list');
-    const frag = document.createDocumentFragment();
-    for (let id = phase.startStep; id <= phase.endStep; id++) {
-      const st = guideData.steps[id];
-      if (guide.filterMajorOnly && !st.major && id !== guide.stepIdx) continue;
-      const row = document.createElement('div');
-      row.className = `step-row${st.major ? ' major' : ''}${id < guide.stepIdx ? ' done' : ''}${id === guide.stepIdx ? ' current' : ''}`;
-      row.dataset.step = String(id);
-      const hpTxt = st.hpDelta > 0 ? `+${formatCompactNum(st.hpDelta)}` : st.hpDelta < 0 ? formatCompactNum(st.hpDelta) : '';
-      const hpCls = st.hpDelta > 0 ? 'pos' : st.hpDelta < 0 ? 'neg' : '';
-      row.innerHTML = `<span class="s-idx">#${id + 1}</span><span class="s-title">${st.title}</span><span class="s-hp ${hpCls}">${hpTxt}</span>`;
-      row.addEventListener('click', () => {
-        stopWalkQueue();
-        closeAllModals();
-        guide.jumpToStep(id);
-      });
-      frag.appendChild(row);
-    }
-    list.innerHTML = '';
-    list.appendChild(frag);
-    const curRow = list.querySelector('.step-row.current');
-    if (curRow) curRow.scrollIntoView({ block: 'nearest' });
   }
 
   function refreshAll() {
@@ -362,7 +580,6 @@ async function boot() {
       engine.chooseShopOption(leave);
     }
     if (engine.activeDialog) {
-      // Choose last (cancel/leave) option if user closes modal manually
       const last = engine.activeDialog.choices[engine.activeDialog.choices.length - 1];
       if (last) engine.chooseDialogOption(last.idx);
     }
@@ -376,7 +593,6 @@ async function boot() {
     const meta = SHOP_META[sid];
     $('shop-modal-title').textContent = `🏪 ${meta.name}（${meta.npc}）`;
 
-    // Tabs for quick switching if player is using quickShop
     const tabs = $('shop-tabs');
     tabs.innerHTML = '';
     if (engine.canUseQuickShop()) {
@@ -396,7 +612,6 @@ async function boot() {
       }
     }
 
-    // Guide recommended shop hint
     const st = guide.currentStep;
     const hintEl = $('shop-guide-hint');
     if (st && st.kind === 'shop') {
@@ -462,7 +677,7 @@ async function boot() {
         btn.textContent = gameData.floors[fid].title.replace('主塔 ', '').replace('地下 ', 'B').replace('魔塔 ', 'M');
         btn.addEventListener('click', () => {
           if (engine.flyTo(fid)) {
-            $('modal-fly').classList.add('hidden');
+            els.modalFly.classList.add('hidden');
             guide.onManualAction();
           }
         });
@@ -470,7 +685,7 @@ async function boot() {
       }
       body.appendChild(grid);
     }
-    $('modal-fly').classList.remove('hidden');
+    els.modalFly.classList.remove('hidden');
   }
 
   function openBookModal() {
@@ -497,7 +712,7 @@ async function boot() {
       html += '</tbody></table>';
       body.innerHTML = html;
     }
-    $('modal-book').classList.remove('hidden');
+    els.modalBook.classList.remove('hidden');
   }
 
   function renderDialogModal() {
@@ -514,7 +729,7 @@ async function boot() {
       btn.textContent = ch.label;
       btn.addEventListener('click', () => {
         engine.chooseDialogOption(ch.idx);
-        $('modal-dialog').classList.add('hidden');
+        els.modalDialog.classList.add('hidden');
         guide.onManualAction();
       });
       box.appendChild(btn);
@@ -534,25 +749,29 @@ async function boot() {
     ]
       .map((s) => `<div class="victory-stat">${s}</div>`)
       .join('');
-    $('modal-victory').classList.remove('hidden');
+    els.modalVictory.classList.remove('hidden');
   }
 
-  function copyH5Route() {
-    navigator.clipboard
-      .writeText(h5routeText.trim())
-      .then(() => showToast(`已复制官方 6,708 字 .h5route 录像串！（38,931,109 HP）`))
-      .catch(() => {
+  async function copyH5Route() {
+    try {
+      if (!h5routeCache) {
+        h5routeCache = (await fetch('data/route_optimal.h5route').then((r) => r.text())).trim();
+      }
+      await navigator.clipboard.writeText(h5routeCache);
+      showToast('已复制官方 6,708 字 .h5route 录像串！（38,931,109 HP）');
+    } catch {
+      if (h5routeCache) {
         const ta = document.createElement('textarea');
-        ta.value = h5routeText.trim();
+        ta.value = h5routeCache;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
         showToast('已复制官方 .h5route 录像串！');
-      });
+      }
+    }
   }
 
-  // Manual directional step
   function doManualStep(dir) {
     if (guide.autoPlaying) guide.stopAutoPlay();
     stopWalkQueue();
@@ -563,13 +782,11 @@ async function boot() {
     }
   }
 
-  // Click-to-move animated BFS walk
   function startClickWalk(tx, ty) {
     if (guide.autoPlaying) guide.stopAutoPlay();
     stopWalkQueue();
     if (engine.activeShop || engine.activeDialog || engine.won) return;
 
-    // Clicking adjacent tile directly bumps/interacts
     const dx = tx - engine.x;
     const dy = ty - engine.y;
     if (Math.abs(dx) + Math.abs(dy) === 1) {
@@ -604,16 +821,20 @@ async function boot() {
     stepNext();
   }
 
-  // Canvas pointer events
+  // Canvas pointer events (skip redundant hover text updates when tile unchanged)
+  let lastHoverKey = '';
   canvas.addEventListener('mousemove', (ev) => {
     const tile = renderer.getTileFromEvent(ev);
     renderer.hoverTile = tile;
     if (!tile) return;
+    const hKey = `${engine.floor}:${engine.mapVersion}:${tile.x},${tile.y}`;
+    if (hKey === lastHoverKey) return;
+    lastHoverKey = hKey;
+
     const b = engine.getBlock(engine.floor, tile.x, tile.y);
     const info = engine.getBlockInfo(b);
-    const hi = $('hover-info');
     if (b === 0) {
-      hi.textContent = `空地 (${tile.x}, ${tile.y}) · 点击自动寻路至此`;
+      els.hoverInfo.textContent = `空地 (${tile.x}, ${tile.y}) · 点击自动寻路至此`;
     } else if (info.cls === 'enemys') {
       const en = gameData.enemies[info.id];
       const dmg = engine.enemyDamage(info.id);
@@ -622,20 +843,21 @@ async function boot() {
         dmg < 0 ? `贤者回血 +${(-dmg).toLocaleString()} HP` :
         dmg === 0 ? '无伤 (0)' : `预计损血 -${dmg.toLocaleString()} HP`;
       const tags = getEnemySpecialTags(en).map((t) => `[${t.name}]`).join(' ');
-      hi.textContent = `【${en.name}】HP:${en.hp} 攻:${en.atk} 防:${en.def} 敏:${en.agi} 暴:${en.cri}% · $${en.money}/${en.exp}EXP · ${dmgTxt} ${tags}`;
+      els.hoverInfo.textContent = `【${en.name}】HP:${en.hp} 攻:${en.atk} 防:${en.def} 敏:${en.agi} 暴:${en.cri}% · $${en.money}/${en.exp}EXP · ${dmgTxt} ${tags}`;
     } else if (info.cls === 'items') {
       const it = gameData.items[info.id];
-      hi.textContent = `【${it?.name || info.id}】(${tile.x}, ${tile.y}) ${it?.text || ''}`;
+      els.hoverInfo.textContent = `【${it?.name || info.id}】(${tile.x}, ${tile.y}) ${it?.text || ''}`;
     } else if (info.cls === 'npcs') {
       const hint = gameData.npcHints[`${engine.floor}:${tile.x},${tile.y}`];
-      hi.textContent = `NPC (${tile.x}, ${tile.y}) ${hint ? '· ' + hint.replace(/\n/g, ' ') : ''}`;
+      els.hoverInfo.textContent = `NPC (${tile.x}, ${tile.y}) ${hint ? '· ' + hint.replace(/\n/g, ' ') : ''}`;
     } else {
-      hi.textContent = `${info.name || info.id} (${tile.x}, ${tile.y})`;
+      els.hoverInfo.textContent = `${info.name || info.id} (${tile.x}, ${tile.y})`;
     }
   });
 
   canvas.addEventListener('mouseleave', () => {
     renderer.hoverTile = null;
+    lastHoverKey = '';
   });
 
   canvas.addEventListener('click', (ev) => {
@@ -643,18 +865,14 @@ async function boot() {
     if (tile) startClickWalk(tile.x, tile.y);
   });
 
-  // Keyboard bindings
   window.addEventListener('keydown', (ev) => {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA') return;
-
     const k = ev.key;
     if (k === 'Escape') {
       closeAllModals();
       return;
     }
-
-    const anyModalOpen = !document.querySelector('.modal:not(.hidden)') ? false : true;
-    if (anyModalOpen) return;
+    if (document.querySelector('.modal:not(.hidden)')) return;
 
     if (k === 'ArrowUp' || k === 'w' || k === 'W') { ev.preventDefault(); doManualStep('up'); }
     else if (k === 'ArrowDown' || k === 's' || k === 'S') { ev.preventDefault(); doManualStep('down'); }
@@ -667,7 +885,7 @@ async function boot() {
       ev.preventDefault();
       if (engine.shopsVisited.size > 0 && engine.canUseQuickShop()) {
         const first = Array.from(engine.shopsVisited)[0];
-        if (engine.openQuickShop(first)) { renderShopModal(); $('modal-shop').classList.remove('hidden'); }
+        if (engine.openQuickShop(first)) { renderShopModal(); els.modalShop.classList.remove('hidden'); }
       } else {
         showToast('当前无法开启快捷商店');
       }
@@ -699,7 +917,7 @@ async function boot() {
   $('btn-copy-h5route').addEventListener('click', copyH5Route);
   $('btn-victory-copy').addEventListener('click', copyH5Route);
   $('btn-victory-replay').addEventListener('click', () => {
-    $('modal-victory').classList.add('hidden');
+    els.modalVictory.classList.add('hidden');
     stopWalkQueue();
     engine.reset();
     guide.reset();
@@ -710,7 +928,7 @@ async function boot() {
   $('btn-shop').addEventListener('click', () => {
     if (engine.shopsVisited.size > 0 && engine.canUseQuickShop()) {
       const first = Array.from(engine.shopsVisited)[0];
-      if (engine.openQuickShop(first)) { renderShopModal(); $('modal-shop').classList.remove('hidden'); }
+      if (engine.openQuickShop(first)) { renderShopModal(); els.modalShop.classList.remove('hidden'); }
     }
   });
   $('btn-undo').addEventListener('click', () => {
@@ -757,14 +975,15 @@ async function boot() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      const sp = Number(btn.dataset.speed);
-      guide.setSpeed(sp);
+      guide.setSpeed(Number(btn.dataset.speed));
     });
   });
 
   $('toggle-major-only').addEventListener('change', (e) => {
     guide.filterMajorOnly = e.target.checked;
-    renderStepList(guide.currentPhase);
+    rebuildVirtualIds(guide.currentPhase);
+    scrollVirtualToCurrentStep();
+    paintVirtualRows();
   });
 
   document.querySelectorAll('.dpad-btn').forEach((btn) => {
@@ -777,10 +996,10 @@ async function boot() {
   $('btn-shop-close').addEventListener('click', closeAllModals);
 
   // Initial render
+  initVirtualStepList();
   renderPhaseGrid();
   refreshAll();
 
-  // 60fps animation loop
   function frame(now) {
     renderer.render(now);
     requestAnimationFrame(frame);

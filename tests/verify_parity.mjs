@@ -3,15 +3,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { MagicTowerEngine } from '../js/engine.js';
+import { expandGuideData, OptimalPathGuide } from '../js/guide.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '..', 'data');
 
 const gameData = JSON.parse(fs.readFileSync(path.join(dataDir, 'game_data.json'), 'utf8'));
-const route = JSON.parse(fs.readFileSync(path.join(dataDir, 'route_optimal.json'), 'utf8'));
-const guide = JSON.parse(fs.readFileSync(path.join(dataDir, 'guide_steps.json'), 'utf8'));
+const rawRoute = JSON.parse(fs.readFileSync(path.join(dataDir, 'route_optimal.json'), 'utf8'));
+const rawGuide = JSON.parse(fs.readFileSync(path.join(dataDir, 'guide_steps.json'), 'utf8'));
 
-console.log(`Loaded game_data (${gameData.floorIds.length} floors), route (${route.length} actions), guide (${guide.steps.length} macro-steps, ${guide.phases.length} phases).`);
+const { guideData: guide, routeActions: decodedRoute } = expandGuideData(rawGuide, gameData);
+assert.deepEqual(decodedRoute, rawRoute, 'Compact RLE route must decode 100% identically to route_optimal.json!');
+
+console.log(`Loaded game_data (${gameData.floorIds.length} floors), RLE route (${decodedRoute.length} actions), guide (${guide.steps.length} macro-steps, ${guide.phases.length} phases).`);
 
 const t0 = performance.now();
 const engine = new MagicTowerEngine(gameData);
@@ -19,12 +23,11 @@ engine.recordUndo = false;
 
 let i = 1;
 let stepIdx = 0;
-while (i < route.length) {
-  const consumed = engine.applyRouteAction(route, i);
+while (i < decodedRoute.length) {
+  const consumed = engine.applyRouteAction(decodedRoute, i);
   assert(consumed > 0, `Stalled at action ${i}`);
   i += consumed;
 
-  // Verify guide step boundary snapshots match JS engine bit-for-bit!
   while (stepIdx < guide.steps.length && guide.steps[stepIdx].endIdx === i) {
     const st = guide.steps[stepIdx];
     const exp = st.stats;
@@ -54,14 +57,30 @@ assert.equal(engine.ending, '贤者之证（最高血量）');
 assert.equal(engine.shop3fTimes, 161, 'Expected 3F shop times === 161');
 assert.equal(engine.shopB5fTimes, 156, 'Expected B5F shop times === 156');
 
-// Also test Jump-to-Phase replayToAction speed & accuracy for all 8 phases
-const tJump0 = performance.now();
+// Verify cached Phase jumps (cold + warm) AND Copy-on-Write snapshot immutability!
+const gCtrl = new OptimalPathGuide(engine, guide, decodedRoute);
+const tCold0 = performance.now();
 for (const p of guide.phases) {
-  engine.replayToAction(route, p.startAction);
-  assert.equal(engine.hp, p.startHp, `Phase ${p.id + 1} jump HP mismatch: got ${engine.hp}, expected ${p.startHp}`);
+  gCtrl.jumpToPhase(p.id);
+  assert.equal(engine.hp, p.startHp, `Cold Phase ${p.id + 1} jump HP mismatch`);
 }
-const dtJump = (performance.now() - tJump0).toFixed(1);
+const dtCold = (performance.now() - tCold0).toFixed(2);
 
-console.log(`PASS! 0-HP discrepancy verified across all ${route.length} actions & ${guide.steps.length} macro-steps in ${dt} ms!`);
-console.log(`  Final: HP=${engine.replayToAction(route, route.length) && engine.hp.toLocaleString()} | LV=${engine.lv} | ATK=${engine.atk} | DEF=${engine.def} | AGI=${engine.agi} | $${engine.money} | EXP=${engine.exp} | Ending=${engine.ending}`);
-console.log(`  All 8 Phase jumps verified in ${dtJump} ms total (~${(dtJump / 8).toFixed(1)} ms/jump)!`);
+const tWarm0 = performance.now();
+for (const p of guide.phases) {
+  gCtrl.jumpToPhase(p.id);
+  assert.equal(engine.hp, p.startHp, `Warm Phase ${p.id + 1} jump HP mismatch`);
+}
+const dtWarm = (performance.now() - tWarm0).toFixed(2);
+
+// Verify Copy-on-Write snapshot does NOT mutate cached Phase 1 when hero plays & mutates tiles!
+gCtrl.jumpToPhase(0);
+assert.equal(engine.getBlock('main0', 6, 7), 68);
+gCtrl.executeNextStep(); // opens steelDoor at main0(6,7)
+assert.equal(engine.getBlock('main0', 6, 7), 0);
+gCtrl.jumpToPhase(0); // restore Phase 1 -> steelDoor MUST be back!
+assert.equal(engine.getBlock('main0', 6, 7), 68, 'CoW snapshot was mutated!');
+
+console.log(`PASS! 0-HP discrepancy verified across all ${decodedRoute.length} actions & ${guide.steps.length} macro-steps in ${dt} ms!`);
+console.log(`  Final: HP=${engine.replayToAction(decodedRoute, decodedRoute.length) && engine.hp.toLocaleString()} | LV=${engine.lv} | ATK=${engine.atk} | DEF=${engine.def} | AGI=${engine.agi} | $${engine.money} | EXP=${engine.exp} | Ending=${engine.ending}`);
+console.log(`  All 8 Phase jumps: cold=${dtCold} ms total, warm=${dtWarm} ms total (~${(dtWarm / 8).toFixed(3)} ms/jump)!`);
