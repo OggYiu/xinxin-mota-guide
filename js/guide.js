@@ -121,9 +121,10 @@ export class OptimalPathGuide {
     this.engine = engine;
     this.guide = guideData;
     this.route = routeActions;
+    this.emblemKey = guideData?.meta?.emblem || 'sage';
 
     this.stepIdx = 0;       // current macro-step index in guide.steps
-    this.actionIdx = 1;     // current atomic action cursor in route_optimal.json
+    this.actionIdx = 1;     // current atomic action cursor in route actions
     this.synced = true;     // true when engine state matches route[0..actionIdx]
     this.autoPlaying = false;
     this.speed = 1;         // 1 | 2 | 5
@@ -136,6 +137,22 @@ export class OptimalPathGuide {
     // Memoized getCanvasTarget() result to avoid 60fps BFS recomputation
     this._targetCacheKey = '';
     this._targetCacheVal = null;
+  }
+
+  loadRoute(guideData, routeActions, emblemKey = null) {
+    this.autoPlaying = false;
+    clearTimeout(this._autoTimer);
+    this._autoTimer = null;
+    this.guide = guideData;
+    this.route = routeActions;
+    this.emblemKey = emblemKey || guideData?.meta?.emblem || 'sage';
+    this.stepIdx = 0;
+    this.actionIdx = 1;
+    this.synced = true;
+    this._phaseSnapCache.clear();
+    this._targetCacheKey = '';
+    this._targetCacheVal = null;
+    this.notify();
   }
 
   setUpdateCallback(fn) {
@@ -398,7 +415,7 @@ export class OptimalPathGuide {
           e.items.blueKey >= st.stats.bk;
       }
     } else if (st.kind === 'npc') {
-      if (st.stats.plv > 0 && e.proofLv >= st.stats.plv && st.title.includes('贤者')) completed = true;
+      if (st.stats.plv > 0 && e.proofLv >= st.stats.plv && (st.title.includes('贤者') || st.title.includes('勇者') || st.title.includes('霸者'))) completed = true;
       else if (st.title.includes('黄金色羽根') && e.items.fly > 0) completed = true;
       else if (st.title.includes('神秘之钥') && e.items.magicKey > 0) completed = true;
       else if (st.title.includes('B3F 阶梯') && e.npcb2times >= 2) completed = true;
@@ -500,45 +517,70 @@ export class OptimalPathGuide {
     const phase = this.currentPhase;
     const st = this.currentStep;
     if (!phase || !st) {
-      return { status: 'ok', headline: '冠军路线已完成！', detail: '38,931,109 HP · 贤者之证（最高血量）' };
+      const m = this.guide.meta || {};
+      const fhp = (m.finalHp || e.hp).toLocaleString();
+      const end = m.ending || e.ending || '通关胜利';
+      return { status: 'ok', headline: '最优路线已完成！', detail: `${fhp} HP · ${end}` };
     }
 
     const warnings = [];
     const pid = phase.id;
 
-    if (pid === 0 || pid === 1) {
-      if (e.atk > 246 && !e.proof) {
-        warnings.push(`当前攻击 ${e.atk} > 246，会提前打破铁骑士吸血窗口！`);
+    if (this.emblemKey === 'sage') {
+      if (pid === 0 || pid === 1) {
+        if (e.atk > 246 && !e.proof) {
+          warnings.push(`当前攻击 ${e.atk} > 246，会提前打破铁骑士吸血窗口！`);
+        }
+      } else if (pid === 3) {
+        if (e.atkCritical < 100 && e.proofLv === 3) {
+          if (e.atk > 561) warnings.push(`攻击 ${e.atk} > 561！超过灵骷髅兵 1 伤吸血上限！`);
+          if (e.def > 622) warnings.push(`防御 ${e.def} > 622！灵骷髅兵防御超出最优窗口！`);
+        }
+      } else if (pid === 4) {
+        if (e.getBlock('base10', 6, 9) === 257 && e.atk > 668) {
+          warnings.push(`攻击 ${e.atk} > 668！会破坏 B10F 巨龙 1 伤长回合吸血！`);
+        }
+      } else if (pid === 5) {
+        if (e.agi < 19 && e.atk > 930) {
+          warnings.push(`攻击 ${e.atk} > 930！将破坏后期毒龙 931 精确窗口！`);
+        }
+      } else if (pid === 6) {
+        if (e.getBlock('MOTA9', 6, 6) === 336 && e.atk > 931) {
+          warnings.push(`严重偏离：攻击 ${e.atk} > 931！魔塔 9F 毒龙无法保持 1 伤吸满 18.2 万血！`);
+        }
+      } else if (pid === 7) {
+        const vampAlive = e.getBlock('base25', 6, 7) === 350;
+        if (vampAlive && e.def > 1503) {
+          warnings.push(`防御 ${e.def} > 1503！魔王·格勒第将变为 0 伤，损失 50 万+ 回血！`);
+        }
+        if (vampAlive && e.atk > 1198) {
+          warnings.push(`攻击 ${e.atk} > 1198！魔王回血回合数大幅减少！`);
+        }
       }
-    } else if (pid === 3) {
-      if (e.atkCritical < 100 && e.proofLv === 3) {
-        if (e.atk > 561) warnings.push(`攻击 ${e.atk} > 561！超过灵骷髅兵 1 伤吸血上限！`);
-        if (e.def > 622) warnings.push(`防御 ${e.def} > 622！灵骷髅兵防御超出最优窗口！`);
+    } else if (this.emblemKey === 'brave') {
+      if (e.proof && e.proofType !== 'brave') {
+        warnings.push('当前已鉴定非【勇者之证】徽章，请点击同步状态或切换路线！');
       }
-    } else if (pid === 4) {
-      if (e.getBlock('base10', 6, 9) === 257 && e.atk > 668) {
-        warnings.push(`攻击 ${e.atk} > 668！会破坏 B10F 巨龙 1 伤长回合吸血！`);
+      if (pid < 7 && (e.getBlock('base18', 6, 1) === 0 || e.getBlock('MOTA7', 6, 1) === 0)) {
+        warnings.push('过早饮用圣水！应留到阶段 8 终局灌血后再连喝 ×4！');
       }
-    } else if (pid === 5) {
-      if (e.agi < 19 && e.atk > 930) {
-        warnings.push(`攻击 ${e.atk} > 930！将破坏后期毒龙 931 精确窗口！`);
+      if (pid === 7 && e.getBlock('base25', 6, 7) === 350 && e.atk + e.atkCritical <= 1200) {
+        warnings.push(`攻击+临界 (${e.atk + e.atkCritical}) ≤ 1200，无法破防魔王！`);
       }
-    } else if (pid === 6) {
-      if (e.getBlock('MOTA9', 6, 6) === 336 && e.atk > 931) {
-        warnings.push(`严重偏离：攻击 ${e.atk} > 931！魔塔 9F 毒龙无法保持 1 伤吸满 18.2 万血！`);
+    } else if (this.emblemKey === 'tyrant') {
+      if (e.proof && e.proofType !== 'tyrant') {
+        warnings.push('当前已鉴定非【霸者之证】徽章，请点击同步状态或切换路线！');
       }
-    } else if (pid === 7) {
-      const vampAlive = e.getBlock('base25', 6, 7) === 350;
-      if (vampAlive && e.def > 1503) {
-        warnings.push(`防御 ${e.def} > 1503！魔王·格勒第将变为 0 伤，损失 50 万+ 回血！`);
+      if (pid < 7 && (e.getBlock('base18', 6, 1) === 0 || e.getBlock('MOTA7', 6, 1) === 0)) {
+        warnings.push('过早饮用圣水！应留到阶段 8 终局灌血后再连喝 ×4！');
       }
-      if (vampAlive && e.atk > 1198) {
-        warnings.push(`攻击 ${e.atk} > 1198！魔王回血回合数大幅减少！`);
+      if (pid === 7 && e.getBlock('base25', 6, 7) === 350 && e.atk <= 1200) {
+        warnings.push(`当前攻击 ${e.atk} ≤ 1200！魔王免疫霸者破甲/反伤，需推攻至 1300+！`);
       }
     }
 
     if (warnings.length > 0) {
-      return { status: 'danger', headline: '偏离属性窗口！', detail: warnings.join(' ') };
+      return { status: 'danger', headline: '偏离关键条件！', detail: warnings.join(' ') };
     }
 
     if (!this.synced) {
@@ -555,7 +597,7 @@ export class OptimalPathGuide {
 
     return {
       status: 'ok',
-      headline: this.synced ? '完美贴合冠军路线' : '窗口安全（自由操作中）',
+      headline: this.synced ? '完美贴合最优路线' : '窗口安全（自由操作中）',
       detail: phase.guardrail,
     };
   }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>新新魔塔 Ver 1.1 · 38,931,109 HP 最优路径交互攻略</title>
+  <title>新新魔塔 Ver 1.1 · 三大徽章最优路径交互攻略</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -19,9 +19,17 @@
       </div>
 
       <div class="topbar-badges">
-        <span class="champion-pill" title="已在原版 h5mota Chromium 引擎完成 0-HP 误差实机校验">
-          🏆 贤者之证 · <strong>38,931,109 HP</strong> <span class="delta">(+12.8%)</span>
-        </span>
+        <div class="emblem-switcher" role="tablist" aria-label="选择徽章路线">
+          <button class="emblem-switch-btn sage active" data-emblem="sage" role="tab" aria-selected="true" title="贤者之证 0-HP 实机校验冠军路线">
+            ✦ 贤者之证 <strong>38,931,109</strong>
+          </button>
+          <button class="emblem-switch-btn brave" data-emblem="brave" role="tab" aria-selected="false" title="勇者之证 0-HP 实机校验最优路线">
+            ⚔️ 勇者之证 <strong>120,360</strong>
+          </button>
+          <button class="emblem-switch-btn tyrant" data-emblem="tyrant" role="tab" aria-selected="false" title="霸者之证 0-HP 实机校验最优路线">
+            👑 霸者之证 <strong>40,825</strong>
+          </button>
+        </div>
       </div>
 
       <div class="topbar-actions">
@@ -37,7 +45,7 @@
           <input type="checkbox" id="toggle-sfx" />
           <span>音效</span>
         </label>
-        <button id="btn-copy-h5route" class="btn btn-accent" title="复制可在原版 h5mota.com/games/xinxin 导入回放的官方 6,708 字录像串">
+        <button id="btn-copy-h5route" class="btn btn-accent" title="复制当前徽章路线可在原版 h5mota.com/games/xinxin 导入回放的官方 .h5route 录像串">
           📋 复制 .h5route
         </button>
       </div>
@@ -176,11 +184,24 @@
       <aside class="panel guide-panel">
         <div class="guide-header">
           <div>
-            <h2>🧭 最优路径交互攻略</h2>
+            <h2 id="guide-heading">🧭 贤者之证 · 最优攻略</h2>
             <p class="guide-sub" id="guide-progress-text">步骤 1 / 1,682 · 动作 1 / 10,926</p>
           </div>
           <button id="btn-sync-step" class="btn btn-sm hidden" title="将游戏状态同步回当前攻略步骤起点">
             🔄 同步状态
+          </button>
+        </div>
+
+        <!-- 3-Emblem Route Selector -->
+        <div class="guide-emblem-tabs" role="tablist" aria-label="切换攻略徽章">
+          <button class="guide-emblem-tab emblem-switch-btn sage active" data-emblem="sage" role="tab">
+            <span>✦ 贤者</span><small>38.93M</small>
+          </button>
+          <button class="guide-emblem-tab emblem-switch-btn brave" data-emblem="brave" role="tab">
+            <span>⚔️ 勇者</span><small>120,360</small>
+          </button>
+          <button class="guide-emblem-tab emblem-switch-btn tyrant" data-emblem="tyrant" role="tab">
+            <span>👑 霸者</span><small>40,825</small>
           </button>
         </div>
 
@@ -189,7 +210,7 @@
           <button id="btn-next-step" class="btn btn-primary" title="执行当前这一步攻略（Space）">
             ⏭️ 下一步
           </button>
-          <button id="btn-autoplay" class="btn btn-emerald" title="自动演示完整 38,931,109 HP 通关路线">
+          <button id="btn-autoplay" class="btn btn-emerald" title="自动演示当前徽章完整通关路线">
             ▶ 自动演示
           </button>
           <div class="speed-group" role="group" aria-label="演示速度">

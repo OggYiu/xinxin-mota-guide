@@ -9,7 +9,38 @@ import { getEnemySpecialTags } from './combat.js';
 import { GameRenderer, formatCompactNum } from './renderer.js';
 import { OptimalPathGuide, expandGuideData } from './guide.js';
 
-const CHAMPION_HP = 38931109;
+const EMBLEM_ROUTES = {
+  sage: {
+    key: 'sage',
+    label: '贤者之证',
+    icon: '✦',
+    hp: 38931109,
+    ending: '贤者之证（最高血量）',
+    guideFile: 'data/guide_steps.json',
+    h5routeFile: 'data/route_optimal.h5route',
+    h5chars: 6708,
+  },
+  brave: {
+    key: 'brave',
+    label: '勇者之证',
+    icon: '⚔️',
+    hp: 120360,
+    ending: '勇者之证（最高血量）',
+    guideFile: 'data/guide_brave.json',
+    h5routeFile: 'data/route_brave.h5route',
+    h5chars: 6912,
+  },
+  tyrant: {
+    key: 'tyrant',
+    label: '霸者之证',
+    icon: '👑',
+    hp: 40825,
+    ending: '霸者之证（最高血量）',
+    guideFile: 'data/guide_tyrant.json',
+    h5routeFile: 'data/route_tyrant.h5route',
+    h5chars: 6660,
+  },
+};
 const STEP_ROW_STRIDE = 33; // 29px row + 4px vertical gap
 
 class RetroSfx {
@@ -51,21 +82,27 @@ class RetroSfx {
 }
 
 async function boot() {
-  // Only 2 compact fetches at startup (lazy-fetch .h5route only when user clicks Copy!)
+  const hashKey = (location.hash || '').replace(/^#/, '').toLowerCase();
+  let activeEmblemKey = EMBLEM_ROUTES[hashKey] ? hashKey : 'sage';
+  let activeRouteCfg = EMBLEM_ROUTES[activeEmblemKey];
+
+  const guideCache = new Map();
+  const h5routeCache = new Map();
+
+  // Only 2 compact fetches at startup (lazy-fetch other emblems & .h5route on demand!)
   const [gameData, rawGuide] = await Promise.all([
     fetch('data/game_data.json').then((r) => r.json()),
-    fetch('data/guide_steps.json').then((r) => r.json()),
+    fetch(activeRouteCfg.guideFile).then((r) => r.json()),
   ]);
-  const { guideData, routeActions } = expandGuideData(rawGuide, gameData);
+  let { guideData, routeActions } = expandGuideData(rawGuide, gameData);
+  guideCache.set(activeEmblemKey, { guideData, routeActions });
 
   const engine = new MagicTowerEngine(gameData);
   const guide = new OptimalPathGuide(engine, guideData, routeActions);
+  guide.emblemKey = activeEmblemKey;
   const canvas = document.getElementById('game-canvas');
   const renderer = new GameRenderer(canvas, engine, guide);
   const sfx = new RetroSfx();
-
-  // Lazy-loaded .h5route cache
-  let h5routeCache = null;
 
   window.__mota = { engine, guide, renderer, gameData, guideData, routeActions };
 
@@ -116,6 +153,7 @@ async function boot() {
     flyBanner: $('fly-banner'),
     flyBannerText: $('fly-banner-text'),
     btnQuickFlyTarget: $('btn-quick-fly-target'),
+    guideHeading: $('guide-heading'),
     guideProgress: $('guide-progress-text'),
     btnSyncStep: $('btn-sync-step'),
     btnAutoplay: $('btn-autoplay'),
@@ -374,11 +412,13 @@ async function boot() {
       }
     });
 
-    setIfChanged('hp', e.hp, (hp) => {
+    const targetHp = activeRouteCfg.hp;
+    setIfChanged('hp', `${activeEmblemKey}:${e.hp}`, () => {
+      const hp = e.hp;
       els.statHp.textContent = hp.toLocaleString();
-      const pct = Math.min(100, (hp / CHAMPION_HP) * 100);
+      const pct = Math.min(100, (hp / targetHp) * 100);
       els.hpPct.textContent = `${pct.toFixed(pct >= 10 ? 1 : 2)}%`;
-      els.hpBarFill.style.width = `${Math.max(1.5, Math.min(100, Math.pow(hp / CHAMPION_HP, 0.32) * 100))}%`;
+      els.hpBarFill.style.width = `${Math.max(1.5, Math.min(100, Math.pow(Math.max(0, hp) / targetHp, 0.32) * 100))}%`;
     });
 
     setIfChanged('lv', e.lv, (v) => { els.statLv.textContent = v; });
@@ -517,9 +557,9 @@ async function boot() {
         els.stepExpectedStats.textContent =
           `预期：HP ${es.hp.toLocaleString()} · LV ${es.lv} · ATK ${es.atk} · DEF ${es.def} · AGI ${es.agi} · $${es.money}`;
       } else {
-        els.stepTitle.textContent = '🎉 全部 1,682 步最优路线已完成！';
-        els.stepDetail.textContent = '已达成 38,931,109 HP 贤者之证（最高血量）真结局。';
-        els.stepHpDelta.textContent = '38,931,109 HP';
+        els.stepTitle.textContent = `🎉 全部 ${guideData.steps.length.toLocaleString()} 步最优路线已完成！`;
+        els.stepDetail.textContent = `已达成 ${activeRouteCfg.hp.toLocaleString()} HP ${activeRouteCfg.ending} 真结局。`;
+        els.stepHpDelta.textContent = `${activeRouteCfg.hp.toLocaleString()} HP`;
         els.stepHpDelta.className = 'hp-delta pos';
         els.stepExpectedStats.textContent = '';
       }
@@ -753,22 +793,96 @@ async function boot() {
   }
 
   async function copyH5Route() {
+    const cfg = activeRouteCfg;
     try {
-      if (!h5routeCache) {
-        h5routeCache = (await fetch('data/route_optimal.h5route').then((r) => r.text())).trim();
+      let text = h5routeCache.get(cfg.key);
+      if (!text) {
+        text = (await fetch(cfg.h5routeFile).then((r) => r.text())).trim();
+        h5routeCache.set(cfg.key, text);
       }
-      await navigator.clipboard.writeText(h5routeCache);
-      showToast('已复制官方 6,708 字 .h5route 录像串！（38,931,109 HP）');
+      await navigator.clipboard.writeText(text);
+      showToast(`已复制【${cfg.label}】官方 ${text.length.toLocaleString()} 字 .h5route 录像串！（${cfg.hp.toLocaleString()} HP）`);
     } catch {
-      if (h5routeCache) {
+      const text = h5routeCache.get(cfg.key);
+      if (text) {
         const ta = document.createElement('textarea');
-        ta.value = h5routeCache;
+        ta.value = text;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        showToast('已复制官方 .h5route 录像串！');
+        showToast(`已复制【${cfg.label}】官方 .h5route 录像串！`);
       }
+    }
+  }
+
+  let switchingEmblem = false;
+  function updateEmblemChrome() {
+    const cfg = activeRouteCfg;
+    document.querySelectorAll('.emblem-switch-btn').forEach((btn) => {
+      const on = btn.dataset.emblem === cfg.key;
+      btn.classList.toggle('active', on);
+      if (btn.getAttribute('role') === 'tab') btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (els.guideHeading) {
+      els.guideHeading.textContent = `${cfg.icon} ${cfg.label} · 最优攻略`;
+    }
+    const copyBtn = $('btn-copy-h5route');
+    if (copyBtn) {
+      copyBtn.title = `复制【${cfg.label}】可在原版 h5mota.com/games/xinxin 导入回放的官方 ${cfg.h5chars.toLocaleString()} 字录像串`;
+    }
+  }
+
+  async function switchEmblem(targetKey) {
+    const cfg = EMBLEM_ROUTES[targetKey];
+    if (!cfg || switchingEmblem) return;
+    if (targetKey === activeEmblemKey && guideCache.has(targetKey)) return;
+    switchingEmblem = true;
+    try {
+      stopWalkQueue();
+      guide.stopAutoPlay();
+      closeAllModals();
+
+      let loaded = guideCache.get(targetKey);
+      if (!loaded) {
+        showToast(`正在加载【${cfg.label}】最优路线...`);
+        const raw = await fetch(cfg.guideFile).then((r) => r.json());
+        loaded = expandGuideData(raw, gameData);
+        guideCache.set(targetKey, loaded);
+      }
+
+      activeEmblemKey = targetKey;
+      activeRouteCfg = cfg;
+      guideData = loaded.guideData;
+      routeActions = loaded.routeActions;
+      window.__mota.guideData = guideData;
+      window.__mota.routeActions = routeActions;
+
+      engine.reset();
+      victoryShown = false;
+      Object.keys(prevHud).forEach((k) => delete prevHud[k]);
+      prevGuide.stepIdx = -2;
+      prevGuide.actionIdx = -2;
+      prevGuide.synced = null;
+      prevGuide.autoPlaying = null;
+      prevGuide.phaseId = -1;
+      prevGuide.guardSig = '';
+      vList.phaseId = -1;
+      for (const slot of vList.pool) slot.stepId = -1;
+
+      updateEmblemChrome();
+      renderPhaseGrid();
+      guide.loadRoute(guideData, routeActions, targetKey);
+      els.stepList.scrollTop = 0;
+      if (location.hash !== `#${targetKey}`) {
+        history.replaceState(null, '', `#${targetKey}`);
+      }
+      showToast(`已切换至【${cfg.label}】${cfg.hp.toLocaleString()} HP 最优路线（${guideData.steps.length.toLocaleString()} 步）`);
+    } catch (err) {
+      console.error('Switch emblem failed:', err);
+      showToast(`切换【${cfg.label}】失败：${err.message}`);
+    } finally {
+      switchingEmblem = false;
     }
   }
 
@@ -995,7 +1109,12 @@ async function boot() {
   });
   $('btn-shop-close').addEventListener('click', closeAllModals);
 
+  document.querySelectorAll('.emblem-switch-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchEmblem(btn.dataset.emblem));
+  });
+
   // Initial render
+  updateEmblemChrome();
   initVirtualStepList();
   renderPhaseGrid();
   refreshAll();

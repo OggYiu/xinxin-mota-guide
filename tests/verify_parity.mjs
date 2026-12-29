@@ -85,32 +85,55 @@ console.log(`PASS! 0-HP discrepancy verified across all ${decodedRoute.length} a
 console.log(`  Final: HP=${engine.replayToAction(decodedRoute, decodedRoute.length) && engine.hp.toLocaleString()} | LV=${engine.lv} | ATK=${engine.atk} | DEF=${engine.def} | AGI=${engine.agi} | $${engine.money} | EXP=${engine.exp} | Ending=${engine.ending}`);
 console.log(`  All 8 Phase jumps: cold=${dtCold} ms total, warm=${dtWarm} ms total (~${(dtWarm / 8).toFixed(3)} ms/jump)!`);
 
-// Verify Brave (勇者之证) & Tyrant (霸者之证) exact 0-HP parity routes!
+// Verify Brave (勇者之证) & Tyrant (霸者之证) compact GUI guides + 8-phase jumps + exact 0-HP parity!
 for (const cfg of [
-  { file: 'route_brave.json', hp: 120360, lv: 78, atk: 1077, def: 1156, agi: 15, money: 91, exp: 10, ending: '勇者之证（最高血量）' },
-  { file: 'route_tyrant.json', hp: 40825, lv: 78, atk: 1310, def: 1021, agi: 15, money: 29, exp: 13, ending: '霸者之证（最高血量）' },
+  { key: 'brave', routeFile: 'route_brave.json', guideFile: 'guide_brave.json', hp: 120360, lv: 78, atk: 1077, def: 1156, agi: 15, money: 91, exp: 10, ending: '勇者之证（最高血量）' },
+  { key: 'tyrant', routeFile: 'route_tyrant.json', guideFile: 'guide_tyrant.json', hp: 40825, lv: 78, atk: 1310, def: 1021, agi: 15, money: 29, exp: 13, ending: '霸者之证（最高血量）' },
 ]) {
-  const fp = path.join(dataDir, cfg.file);
-  if (!fs.existsSync(fp)) continue;
-  const r = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  const rp = path.join(dataDir, cfg.routeFile);
+  const gp = path.join(dataDir, cfg.guideFile);
+  if (!fs.existsSync(rp) || !fs.existsSync(gp)) continue;
+  const rawR = JSON.parse(fs.readFileSync(rp, 'utf8'));
+  const rawG = JSON.parse(fs.readFileSync(gp, 'utf8'));
+  const { guideData: gd, routeActions: decR } = expandGuideData(rawG, gameData);
+  assert.deepEqual(decR, rawR, `${cfg.guideFile}: RLE route mismatch vs ${cfg.routeFile}`);
+
   const t1 = performance.now();
   const eng = new MagicTowerEngine(gameData);
   eng.recordUndo = false;
   let k = 1;
-  while (k < r.length) {
-    const c = eng.applyRouteAction(r, k);
-    assert(c > 0, `${cfg.file}: stalled at action ${k} (${r[k]})`);
+  let sIdx = 0;
+  while (k < decR.length) {
+    const c = eng.applyRouteAction(decR, k);
+    assert(c > 0, `${cfg.routeFile}: stalled at action ${k} (${decR[k]})`);
     k += c;
+    while (sIdx < gd.steps.length && gd.steps[sIdx].endIdx === k) {
+      const exp = gd.steps[sIdx].stats;
+      assert.equal(eng.hp, exp.hp, `${cfg.guideFile}: HP mismatch at step ${sIdx}`);
+      assert.equal(eng.lv, exp.lv, `${cfg.guideFile}: LV mismatch at step ${sIdx}`);
+      assert.equal(eng.atk, exp.atk, `${cfg.guideFile}: ATK mismatch at step ${sIdx}`);
+      assert.equal(eng.def, exp.def, `${cfg.guideFile}: DEF mismatch at step ${sIdx}`);
+      assert.equal(eng.agi, exp.agi, `${cfg.guideFile}: AGI mismatch at step ${sIdx}`);
+      sIdx += 1;
+    }
   }
   const ms = (performance.now() - t1).toFixed(1);
-  assert.equal(eng.won, true, `${cfg.file}: expected won === true`);
-  assert.equal(eng.hp, cfg.hp, `${cfg.file}: HP mismatch (got ${eng.hp}, expected ${cfg.hp})`);
-  assert.equal(eng.lv, cfg.lv, `${cfg.file}: LV mismatch`);
-  assert.equal(eng.atk, cfg.atk, `${cfg.file}: ATK mismatch`);
-  assert.equal(eng.def, cfg.def, `${cfg.file}: DEF mismatch`);
-  assert.equal(eng.agi, cfg.agi, `${cfg.file}: AGI mismatch`);
-  assert.equal(eng.money, cfg.money, `${cfg.file}: money mismatch`);
-  assert.equal(eng.exp, cfg.exp, `${cfg.file}: EXP mismatch`);
-  assert.equal(eng.ending, cfg.ending, `${cfg.file}: ending mismatch (got ${eng.ending})`);
-  console.log(`PASS! ${cfg.file} (${r.length} actions) verified in ${ms} ms -> HP=${eng.hp.toLocaleString()} | LV=${eng.lv} | ATK=${eng.atk} | DEF=${eng.def} | AGI=${eng.agi} | Ending=${eng.ending}`);
+  assert.equal(sIdx, gd.steps.length, `${cfg.guideFile}: did not validate all macro-steps`);
+  assert.equal(eng.won, true, `${cfg.routeFile}: expected won === true`);
+  assert.equal(eng.hp, cfg.hp, `${cfg.routeFile}: HP mismatch (got ${eng.hp}, expected ${cfg.hp})`);
+  assert.equal(eng.lv, cfg.lv, `${cfg.routeFile}: LV mismatch`);
+  assert.equal(eng.atk, cfg.atk, `${cfg.routeFile}: ATK mismatch`);
+  assert.equal(eng.def, cfg.def, `${cfg.routeFile}: DEF mismatch`);
+  assert.equal(eng.agi, cfg.agi, `${cfg.routeFile}: AGI mismatch`);
+  assert.equal(eng.money, cfg.money, `${cfg.routeFile}: money mismatch`);
+  assert.equal(eng.exp, cfg.exp, `${cfg.routeFile}: EXP mismatch`);
+  assert.equal(eng.ending, cfg.ending, `${cfg.routeFile}: ending mismatch (got ${eng.ending})`);
+
+  // Verify hot-swap loadRoute + all 8 Phase jumps!
+  gCtrl.loadRoute(gd, decR, cfg.key);
+  for (const p of gd.phases) {
+    gCtrl.jumpToPhase(p.id);
+    assert.equal(engine.hp, p.startHp, `${cfg.guideFile}: Phase ${p.id + 1} jump HP mismatch`);
+  }
+  console.log(`PASS! ${cfg.guideFile} (${decR.length} actions, ${gd.steps.length} steps, 8 phases) verified in ${ms} ms -> HP=${eng.hp.toLocaleString()} | LV=${eng.lv} | ATK=${eng.atk} | DEF=${eng.def} | Ending=${eng.ending}`);
 }

@@ -92,25 +92,119 @@ html, body {
   color: var(--muted);
 }
 
-.champion-pill {
-  font-size: 12.5px;
-  padding: 5px 12px;
+.emblem-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(52, 211, 153, 0.14), rgba(251, 191, 36, 0.14));
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  color: #fef3c7;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.emblem-switcher .emblem-switch-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.champion-pill strong {
-  color: var(--emerald);
+.emblem-switcher .emblem-switch-btn strong {
   font-family: var(--mono);
+  margin-left: 2px;
 }
 
-.champion-pill .delta {
-  color: var(--gold);
-  font-size: 11px;
+.emblem-switcher .emblem-switch-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
 }
+
+.emblem-switcher .emblem-switch-btn.sage.active {
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.2), rgba(251, 191, 36, 0.18));
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #ecfdf5;
+}
+.emblem-switcher .emblem-switch-btn.sage.active strong { color: var(--emerald); }
+
+.emblem-switcher .emblem-switch-btn.brave.active {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.22), rgba(251, 191, 36, 0.16));
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #f0f9ff;
+}
+.emblem-switcher .emblem-switch-btn.brave.active strong { color: var(--sky); }
+
+.emblem-switcher .emblem-switch-btn.tyrant.active {
+  background: linear-gradient(90deg, rgba(251, 113, 133, 0.22), rgba(167, 139, 250, 0.18));
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fff1f2;
+}
+.emblem-switcher .emblem-switch-btn.tyrant.active strong { color: var(--rose); }
+
+.guide-emblem-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.guide-emblem-tab {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.guide-emblem-tab small {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.guide-emblem-tab:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.guide-emblem-tab.sage.active {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ecfdf5;
+}
+.guide-emblem-tab.sage.active small { color: var(--emerald); }
+
+.guide-emblem-tab.brave.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #f0f9ff;
+}
+.guide-emblem-tab.brave.active small { color: var(--sky); }
+
+.guide-emblem-tab.tyrant.active {
+  background: rgba(251, 113, 133, 0.15);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fff1f2;
+}
+.guide-emblem-tab.tyrant.active small { color: var(--rose); }
 
 .topbar-actions {
   display: flex;
