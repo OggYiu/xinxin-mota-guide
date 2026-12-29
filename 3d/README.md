@@ -73,6 +73,7 @@ node 3d/tools/check.mjs play                # the whole level by mouse and keybo
 node 3d/tools/check.mjs speed               # alone, or the numbers mean nothing
 node 3d/tools/check.mjs flicker             # do the lines stay calm while he walks?
 SOFT=1 node 3d/tools/check.mjs play         # the same without a graphics card
+AT=https://oggyiu.github.io/xinxin-mota-guide/3d/ node 3d/tools/check.mjs play      # the published page
 ```
 
 On an Apple M6: 167 frames a second at 1080p, 76 at 4K. Flicker 0.5 to 0.9, where 0.3 to 0.7 is perfectly smooth and random noise gives 1.7.

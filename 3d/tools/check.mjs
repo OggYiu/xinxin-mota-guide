@@ -5,6 +5,7 @@
 //   flicker - glides the camera by a sixth of a pixel per frame, the way he walks. Lines that are fixed to a surface then brighten and fade
 //             smoothly, and each step looks like the one before: about 0.3 to 0.7. Random noise gives 1.7.
 //   MODULES=/path/to/a/project/with/playwright/package.json node 3d/tools/check.mjs [play|speed|flicker]
+//   AT=https://oggyiu.github.io/xinxin-mota-guide/3d/ tries the published page instead of the files here.
 //   SOFT=1 does it without a graphics card, in a small window. That is as slow as it gets, and has to work all the same.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -23,7 +24,7 @@ const server = createServer(async (ask, answer) => {
   answer.writeHead(body ? 200 : 404, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" }).end(body ?? "");
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const BASE = `http://127.0.0.1:${server.address().port}/3d/`;
+const BASE = process.env.AT ?? `http://127.0.0.1:${server.address().port}/3d/`;
 
 const soft = !!process.env.SOFT, angle = soft ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : process.platform === "darwin" ? ["--use-angle=metal"] : [];
 const launch = (more = []) => chromium.launch({ channel: "chrome", args: ["--ignore-gpu-blocklist", ...angle, ...more] });
