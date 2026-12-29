@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>新新魔塔 Ver 1.1 · 38,931,109 HP 最优路径交互攻略</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-emblem">✦</span>
+        <div>
+          <h1>新新魔塔 <span class="ver">Ver 1.1</span></h1>
+          <p class="subtitle">极速模式 · 100% 引擎同构复刻 &amp; 最优路径实时攻略</p>
+        </div>
+      </div>
+
+      <div class="topbar-badges">
+        <span class="champion-pill" title="已在原版 h5mota Chromium 引擎完成 0-HP 误差实机校验">
+          🏆 贤者之证 · <strong>38,931,109 HP</strong> <span class="delta">(+12.8%)</span>
+        </span>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="toggle-chip" title="在怪物格上显示精确损血/回血预测">
+          <input type="checkbox" id="toggle-dmg" checked />
+          <span>显伤</span>
+        </label>
+        <label class="toggle-chip" title="在地图上绘制当前攻略目标框与 BFS 虚线指引">
+          <input type="checkbox" id="toggle-guide" checked />
+          <span>路径指引</span>
+        </label>
+        <label class="toggle-chip" title="启用/关闭轻量化合成音效">
+          <input type="checkbox" id="toggle-sfx" />
+          <span>音效</span>
+        </label>
+        <button id="btn-copy-h5route" class="btn btn-accent" title="复制可在原版 h5mota.com/games/xinxin 导入回放的官方 6,708 字录像串">
+          📋 复制 .h5route
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="workspace">
+      <!-- LEFT: Hero Status HUD -->
+      <aside class="panel hud-panel">
+        <div class="floor-banner">
+          <div>
+            <span id="floor-zone" class="zone-tag">主塔</span>
+            <h2 id="floor-title">主塔 入口</h2>
+          </div>
+          <span id="hero-coords" class="coords">(6, 11)</span>
+        </div>
+
+        <div class="proof-row">
+          <span id="proof-badge" class="proof-badge none">未鉴定徽章</span>
+          <span id="debuff-badge" class="debuff-badge hidden"></span>
+        </div>
+
+        <div class="hp-card">
+          <div class="hp-header">
+            <span class="hp-label">体力 HP</span>
+            <span id="hp-target-pct" class="hp-pct">0.0%</span>
+          </div>
+          <div id="stat-hp" class="hp-value">1,000</div>
+          <div class="hp-bar-track">
+            <div id="hp-bar-fill" class="hp-bar-fill" style="width: 1%"></div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="k">等级 LV</span>
+            <span id="stat-lv" class="v">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="k">敏捷 / 暴击</span>
+            <span class="v"><span id="stat-agi">2</span> / <span id="stat-cri">5</span>%</span>
+          </div>
+          <div class="stat-box atk">
+            <span class="k">攻击 ATK <small id="stat-ac" class="crit">临界 0</small></span>
+            <span id="stat-atk" class="v">10</span>
+          </div>
+          <div class="stat-box def">
+            <span class="k">防御 DEF <small id="stat-dc" class="crit">临界 30</small></span>
+            <span id="stat-def" class="v">10</span>
+          </div>
+          <div class="stat-box gold">
+            <span class="k">金币 Gold</span>
+            <span id="stat-money" class="v">0</span>
+          </div>
+          <div class="stat-box exp">
+            <span class="k">经验 EXP</span>
+            <span id="stat-exp" class="v">0</span>
+          </div>
+        </div>
+
+        <div class="section-label">钥匙与关键道具</div>
+        <div class="keys-row">
+          <div class="key-pill yellow"><span class="dot"></span>黄 <strong id="key-yellow">1</strong></div>
+          <div class="key-pill blue"><span class="dot"></span>蓝 <strong id="key-blue">1</strong></div>
+          <div class="key-pill red"><span class="dot"></span>红 <strong id="key-red">1</strong></div>
+          <div class="key-pill green"><span class="dot"></span>花 <strong id="key-green">0</strong></div>
+        </div>
+
+        <div class="tools-row">
+          <button id="btn-tool-keydoor" class="tool-btn" title="快捷键 1：将面前暗墙/血网转为黄门">
+            🚪 随意门 <strong id="item-keydoor">0</strong> <kbd>1</kbd>
+          </button>
+          <button id="btn-tool-knife" class="tool-btn" title="快捷键 2：将面前非Boss怪物变为绿史莱姆">
+            ⚔️ 神剑 <strong id="item-knife">0</strong> <kbd>2</kbd>
+          </button>
+        </div>
+
+        <div id="relics-row" class="relics-row">
+          <span id="relic-fly" class="relic off">🪶 羽根</span>
+          <span id="relic-magicKey" class="relic off">🗝️ 神秘钥</span>
+          <span id="relic-pickaxe" class="relic off">⛏️ 锄头</span>
+          <span id="relic-shoes" class="relic off">❄️ 冰护符</span>
+          <span id="relic-amulet" class="relic off">🔮 魔护符</span>
+          <span id="relic-i337" class="relic off">✨ 残剑</span>
+        </div>
+
+        <div class="section-label">快捷操作</div>
+        <div class="action-grid">
+          <button id="btn-book" class="btn">📖 心镜 <kbd>X</kbd></button>
+          <button id="btn-fly" class="btn">🪶 传送 <kbd>F</kbd></button>
+          <button id="btn-shop" class="btn">🏪 商店 <kbd>G</kbd></button>
+          <button id="btn-undo" class="btn">↩️ 撤销 <kbd>Z</kbd></button>
+          <button id="btn-reset" class="btn btn-danger-soft">🔄 重置 <kbd>R</kbd></button>
+          <button id="btn-step-left" class="btn btn-emerald-soft">⏭️ 步进 <kbd>Space</kbd></button>
+        </div>
+
+        <div class="shop-meta-footer">
+          <span>3F商店已购：<strong id="meta-3f">0</strong> 次</span>
+          <span>B5F商店已购：<strong id="meta-b5f">0</strong> 次</span>
+        </div>
+      </aside>
+
+      <!-- CENTER: Interactive 13x13 Map Canvas -->
+      <section class="stage-column">
+        <div class="canvas-frame">
+          <canvas id="game-canvas" width="624" height="624"></canvas>
+          <div id="fly-banner" class="fly-banner hidden">
+            <span id="fly-banner-text">目标在另一层</span>
+            <button id="btn-quick-fly-target" class="btn btn-accent btn-sm">一键飞往目标层</button>
+          </div>
+        </div>
+
+        <!-- Hover Tile Inspector & Live Log -->
+        <div class="stage-footer">
+          <div id="hover-info" class="hover-info">
+            悬停任意格子查看怪物/道具详情；点击地图自动寻路移动，方向键/WASD 控制。
+          </div>
+          <div id="event-log" class="event-log">
+            欢迎来到新新魔塔 Ver 1.1（极速模式）！
+          </div>
+        </div>
+
+        <!-- Touch / Compact D-Pad -->
+        <div class="dpad-bar" aria-label="移动控制">
+          <button class="dpad-btn" data-dir="left">◀</button>
+          <div class="dpad-v">
+            <button class="dpad-btn" data-dir="up">▲</button>
+            <button class="dpad-btn" data-dir="down">▼</button>
+          </div>
+          <button class="dpad-btn" data-dir="right">▶</button>
+          <div class="dpad-hint">方向键 / WASD 移动 · 点击格子自动寻路 · <kbd>Space</kbd> 执行下一步攻略</div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Interactive Optimal Path Guide -->
+      <aside class="panel guide-panel">
+        <div class="guide-header">
+          <div>
+            <h2>🧭 最优路径交互攻略</h2>
+            <p class="guide-sub" id="guide-progress-text">步骤 1 / 1,682 · 动作 1 / 10,926</p>
+          </div>
+          <button id="btn-sync-step" class="btn btn-sm hidden" title="将游戏状态同步回当前攻略步骤起点">
+            🔄 同步状态
+          </button>
+        </div>
+
+        <!-- Auto-Play & Step Controls -->
+        <div class="playback-bar">
+          <button id="btn-next-step" class="btn btn-primary" title="执行当前这一步攻略（Space）">
+            ⏭️ 下一步
+          </button>
+          <button id="btn-autoplay" class="btn btn-emerald" title="自动演示完整 38,931,109 HP 通关路线">
+            ▶ 自动演示
+          </button>
+          <div class="speed-group" role="group" aria-label="演示速度">
+            <button class="speed-btn" data-speed="1">1×</button>
+            <button class="speed-btn active" data-speed="5">5×</button>
+            <button class="speed-btn" data-speed="20">20×</button>
+            <button class="speed-btn" data-speed="max">Max</button>
+          </div>
+        </div>
+
+        <!-- Live Stat Window Guardrail -->
+        <div id="guardrail-card" class="guardrail-card ok">
+          <div class="guardrail-top">
+            <span class="guardrail-dot"></span>
+            <strong id="guardrail-headline">完美贴合冠军路线</strong>
+          </div>
+          <p id="guardrail-detail">0 次 7F 经验买攻；全程压攻 ≤ 246 保留后期贤者吸蓝骑士空间</p>
+        </div>
+
+        <!-- Current Step Card -->
+        <div id="current-step-card" class="current-step-card">
+          <div class="step-meta">
+            <span id="step-kind-badge" class="kind-badge">目标</span>
+            <span id="step-num-label">#1</span>
+            <span id="step-hp-delta" class="hp-delta"></span>
+          </div>
+          <h3 id="step-title">加载中...</h3>
+          <p id="step-detail"></p>
+          <div id="step-expected-stats" class="expected-stats"></div>
+        </div>
+
+        <!-- 8 Named Phases Jump Grid -->
+        <div class="section-row">
+          <span class="section-label">8 大阶段一键跳转（实机校验快照）</span>
+        </div>
+        <div id="phase-grid" class="phase-grid"></div>
+        <p id="phase-summary" class="phase-summary"></p>
+
+        <!-- Timeline Step List -->
+        <div class="section-row timeline-head">
+          <span class="section-label">本阶段路线清单</span>
+          <label class="mini-toggle">
+            <input type="checkbox" id="toggle-major-only" />
+            <span>仅关键里程碑</span>
+          </label>
+        </div>
+        <div id="step-list" class="step-list"></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- MODAL: Quick Shop -->
+  <div id="modal-shop" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-md">
+      <div class="modal-head">
+        <h3 id="shop-modal-title">快捷商店</h3>
+        <button class="modal-close" data-close="modal-shop">✕</button>
+      </div>
+      <div id="shop-tabs" class="shop-tabs"></div>
+      <div id="shop-guide-hint" class="shop-guide-hint hidden"></div>
+      <div id="shop-status-strip" class="shop-status-strip"></div>
+      <div id="shop-options" class="shop-options"></div>
+      <div class="modal-foot">
+        <button id="btn-shop-close" class="btn">离开商店 (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Floor Fly -->
+  <div id="modal-fly" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3>🪶 黄金色羽根 · 楼层传送</h3>
+        <button class="modal-close" data-close="modal-fly">✕</button>
+      </div>
+      <div id="fly-body" class="fly-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Bestiary (心镜) -->
+  <div id="modal-book" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3 id="book-title">📖 心镜 · 本层怪物图鉴</h3>
+        <button class="modal-close" data-close="modal-book">✕</button>
+      </div>
+      <div id="book-body" class="book-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: NPC Choice Dialog -->
+  <div id="modal-dialog" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 id="dialog-title">对话</h3>
+      </div>
+      <p id="dialog-text" class="dialog-text"></p>
+      <div id="dialog-choices" class="dialog-choices"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Victory Celebration -->
+  <div id="modal-victory" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-md victory-card">
+      <div class="victory-crown">👑</div>
+      <h2 id="victory-ending">贤者之证（最高血量）</h2>
+      <div id="victory-hp" class="victory-hp">38,931,109 HP</div>
+      <p class="victory-sub">相比基准路线 34,519,410 HP 净增 <strong>+4,411,699 HP (+12.8%)</strong> · 0-HP 误差全引擎验证</p>
+      <div id="victory-stats" class="victory-stats"></div>
+      <div class="victory-actions">
+        <button id="btn-victory-copy" class="btn btn-accent">📋 复制官方 .h5route</button>
+        <button id="btn-victory-replay" class="btn btn-primary">🔄 重新开始</button>
+        <button class="btn" data-close="modal-victory">查看终局地图</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
