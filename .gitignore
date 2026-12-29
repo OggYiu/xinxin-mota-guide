@@ -6,3 +6,4 @@ node_modules/
 solver-rs/target/
 kagg-trainer/results/*.pt
 kagg-trainer/results/route_*.json
+3d/tools/.cache/

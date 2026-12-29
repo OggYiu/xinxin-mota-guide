@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>新新魔塔 3D · 木刻版画</title>
+  <meta name="description" content="《新新魔塔》立体版：整座塔像古斯塔夫·多雷的木刻版画一样，一刀一刀刻出来。现在可以试玩入口和第一层。" />
+  <meta name="theme-color" content="#1b110c" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="新新魔塔 3D · 木刻版画" />
+  <meta property="og:description" content="整座魔塔像古斯塔夫·多雷的木刻版画一样刻出来。打开网页就能玩。 / A magic tower cut like Gustave Doré's engravings. Play it in the browser." />
+  <meta property="og:url" content="https://oggyiu.github.io/xinxin-mota-guide/3d/" />
+  <meta property="og:image" content="https://oggyiu.github.io/xinxin-mota-guide/3d/preview.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/song-title.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="modulepreload" href="vendor/three.min.js" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="on-title">
+  <canvas id="stage"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="pops" aria-hidden="true"></div>
+
+  <div id="caption" aria-hidden="true"><i id="caption-plate"></i><b id="caption-name"></b></div>
+
+  <section id="panel">
+    <div id="stats">
+      <p data-stat><span data-t="atk"></span><b id="atk"></b></p>
+      <p data-stat><span data-t="agi"></span><b id="agi"></b></p>
+      <p data-stat><span data-t="def"></span><b id="def"></b></p>
+      <p data-stat><span data-t="cri"></span><b id="cri"></b></p>
+      <p data-stat><span data-t="lv"></span><b id="lv"></b></p>
+      <p data-stat><span data-t="gold"></span><b id="gold"></b></p>
+    </div>
+    <div class="globe" id="life" data-stat><b id="hp"></b><span data-t="hp"></span></div>
+    <div id="words" aria-live="polite"><strong id="name"></strong><p id="line1"></p><p id="line2"></p></div>
+    <div class="globe" id="learnt" data-stat><b id="exp"></b><span data-t="exp"></span></div>
+    <div id="hand">
+      <div id="keys">
+        <p data-stat class="yellow" data-title="keys.yellow"><svg viewBox="0 0 24 40"><use href="#key" /></svg><b id="key-yellow"></b></p>
+        <p data-stat class="blue" data-title="keys.blue"><svg viewBox="0 0 24 40"><use href="#key" /></svg><b id="key-blue"></b></p>
+        <p data-stat class="red" data-title="keys.red"><svg viewBox="0 0 24 40"><use href="#key" /></svg><b id="key-red"></b></p>
+      </div>
+      <nav id="tools">
+        <button id="b-map" data-t="map"></button>
+        <button id="b-undo" data-t="undo"></button>
+        <button id="b-again" data-t="again"></button>
+        <button id="b-sound" data-t="sound"></button>
+        <button id="b-language" data-t="other" data-title="otherTitle"></button>
+        <button id="b-full" data-t="full"></button>
+      </nav>
+    </div>
+  </section>
+
+  <div id="talk" hidden role="dialog" aria-live="polite">
+    <strong id="talk-who"></strong>
+    <p id="talk-words"></p>
+    <button data-t="next"></button>
+  </div>
+
+  <div id="sure" hidden role="dialog"><p data-t="sure"></p><button id="sure-yes" data-t="yes"></button><button id="sure-no" data-t="no"></button></div>
+
+  <main id="title">
+    <nav><button id="t-language" data-t="other" data-title="otherTitle"></button><a href="../" data-t="flat"></a></nav>
+    <h1 data-t="title"></h1>
+    <p class="under" data-t="under"></p>
+    <div class="rule" aria-hidden="true"></div>
+    <div id="tale"></div>
+    <div class="ways">
+      <button id="enter" disabled><span id="enter-word" data-t="loading"></span></button>
+      <button id="anew" hidden data-t="anew"></button>
+    </div>
+    <p id="trouble" hidden></p>
+    <div id="how"></div>
+  </main>
+
+  <main id="end">
+    <h2 data-t="end"></h2>
+    <p class="under" data-t="endUnder"></p>
+    <div class="rule" aria-hidden="true"></div>
+    <dl>
+      <div><dt data-t="left"></dt><dd id="end-hp"></dd></div>
+      <div><dt data-t="atk"></dt><dd id="end-atk"></dd></div>
+      <div><dt data-t="def"></dt><dd id="end-def"></dd></div>
+      <div><dt data-t="slain"></dt><dd id="end-slain"></dd></div>
+      <div><dt data-t="steps"></dt><dd id="end-steps"></dd></div>
+    </dl>
+    <div class="ways"><button id="end-again" data-t="anew"></button><a href="../" data-t="moreFlat"></a></div>
+  </main>
+
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="key" viewBox="0 0 24 40">
+      <path d="M12 1.5a7 7 0 0 0-2 13.7V35l2 3 2-3v-2h5v-3.4h-2v-2.2h2V24h-5v-8.8A7 7 0 0 0 12 1.5Zm0 3.4a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z" />
+      <path class="cut" d="M8.2 5.2a6 6 0 0 0 0 6.6M10.9 18v16M15 25.6h3M15 31.4h3" />
+    </symbol>
+  </svg>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

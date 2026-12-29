@@ -1,0 +1,12 @@
+{
+  "name": "tower-3d-tools",
+  "private": true,
+  "type": "module",
+  "description": "What build.sh and check.mjs need. The page itself needs nothing of this.",
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "meshoptimizer": "1.3.0",
+    "playwright": "1.66.1",
+    "three": "0.188.0"
+  }
+}

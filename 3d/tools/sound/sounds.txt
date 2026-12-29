@@ -1,0 +1,18 @@
+# name | seconds | what it is. Made with Mirelo SFX 2.0 on Higgsfield; the music (last line) with ElevenLabs Music 2.5.
+sword | 1 | one heavy sword slash cutting into flesh and leather, short dry medieval impact, close, no music
+crack | 1 | a sword striking dry old bones, one short crack and clatter, close, dry, no music
+squish | 1 | a sword cutting into a wet gooey slime blob, one short squelch, close, dry, no music
+splat | 1.5 | a big slime blob bursting and splattering onto a stone floor, wet, no music
+bat | 1.2 | an angry giant bat screeching once with leathery wing flaps, close, no music
+bones | 2 | a skeleton collapsing into a pile of bones on a stone floor, clattering, one skull rolling, crypt echo, no music
+groan | 1.2 | one short hoarse groan of an attacking zombie, close, no music
+fall | 2 | a zombie's last rattling groan, then its body falling onto a stone floor, no music
+hurt | 1 | a blow landing on steel plate armour, one metal clang with a short male grunt, close, no music
+step | 1 | one single footstep of an armoured boot on a stone floor in a crypt, short, no music
+key | 1 | an old iron key picked up from a stone floor, one short metallic jingle, no music
+gem | 1.2 | a gemstone picked up, one short clear glassy chime, slightly magical, no music
+potion | 1.5 | a glass flask uncorked and two quick gulps drunk from it, close, no music
+door | 2.5 | a key turns in an old iron lock, then a heavy wooden door creaks open on rusty hinges, dungeon echo, no music
+gate | 2.5 | an iron portcullis pulled up, heavy chains rattling over a winch, stone echo, no music
+stairs | 2.5 | six quick footsteps of armoured boots running up stone stairs, echo in a stairwell, no music
+music | 60 | slow, sparse and dark: a twelve-string acoustic guitar playing lonely arpeggios in a minor key over a low drone, distant wordless choir, cold cathedral reverb, water dripping, an abandoned gothic crypt, no drums, no melody that resolves, begins and ends quietly so that it can loop
