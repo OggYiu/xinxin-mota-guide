@@ -75,27 +75,6 @@ cargo build --release
 
 ---
 
-## Next.js 交互式神经网络训练实验室（`nn-trainer/`）
-
-项目内置完整的 **Next.js 16 + Tailwind CSS v4** 神经网络训练平台，实时对接 Rust 24 核引擎（SSE JSONL 流式遥测）：
-
-- **首页仪表盘（`/`）**：实时展示三大徽章 0-HP 成绩单、57 层图压缩与 16 个装备里程碑统计、4 步训练路线图、以及已保存的神经网络权重检查点（`nn-trainer/checkpoints/*.json`）。
-- **分步神经网络训练室（`/train`）**：
-  1. **Step 1 · 网络结构与 16 维特征**：可视化 `NodeMLP (16→24→1)` + `EconMLP (10→16→4)`（共 `677` 可训练权重）及 `milestone_value / milestone_rem_dmg`（自动打通 `#560 铁盾` 等 AND 门装备链）。
-  2. **Step 2 · 24 核 OpenAI-ES 实时进化训练**：实时绘制学习曲线（Champion HP / Gen Best / Mean Win HP）、胜率、吞吐量与 16 维特征权重重要性条形图，并保存 JSON 权重检查点。
-  3. **Step 3 · 24 核蒙特卡洛 NRPA 策略精炼**：加载已训练的神经权重作为先验，运行 Level-2 嵌套策略适应滚动采样突破局部最优。
-  4. **Step 4 · 0-HP 2D 网格具象化与实机验证**：自动将胜出方案还原为约 1.1 万步 2D 路径并即时运行 `xinxin-opt verify`。
-- **57 层依赖树浏览器（`/tree`）**：可筛选查看 16 个装备/关键道具解锁链与全图支配树自动剪枝门。
-
-```bash
-cd nn-trainer
-npm install
-npm run dev
-# 浏览器打开 http://localhost:3000
-```
-
----
-
 ## 快捷键一览
 
 | 按键 | 功能 |

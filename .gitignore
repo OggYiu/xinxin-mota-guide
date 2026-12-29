@@ -4,7 +4,3 @@ __pycache__/
 *.pyc
 node_modules/
 solver-rs/target/
-nn-trainer/.next/
-nn-trainer/out/
-nn-trainer/trained-routes/
-nn-trainer/.env*.local
