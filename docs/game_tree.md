@@ -33,7 +33,118 @@ flowchart TD
   M7 --> B24
 ```
 
-## 2. Exact Single-Blocker Dominator Tree by Floor (`[Blocker] -> Subtree Rewards`)
+## 2. Equipment & Key-Item Unlock Tree (AND/OR Blocker Chains)
+
+Automatically traced from the 57-floor graph (Pass 8), including multi-enemy **AND-gates** (`SpecialDoor#1..#4`) so both humans and the neural/Monte-Carlo optimizer see the exact prerequisites for every weapon, shield, and relic:
+
+```text
+[Item: shoes (冰护符) @ base15(3,3)]  (Lava Immunity (0 dmg) | ~$900)
+  ├─ ◄── [RedDoor base15(3,4)]
+  ├─ ◄── [RedDoor base15(3,5)]
+  ├─ ◄── [RedDoor base15(4,5)]
+  ├─ ◄── [BlueDoor base15(6,5)]
+  ├─ ◄── [Enemy:redGuard base15(7,5)] (HP=1150 ATK=651 DEF=860)
+  ├─ ◄── [YellowDoor base15(7,4)]
+  ├─ ◄── [YellowDoor base15(7,3)]
+  └─ ◄── [Enemy:redGuard base15(7,2)] (HP=1150 ATK=651 DEF=860)
+[Item: shield4 (圣光十字盾) @ base15(11,3)]  (+35 DEF, -5 dc | ~$1625)
+  ├─ ◄── [RedDoor base15(11,4)]
+  ├─ ◄── [RedDoor base15(11,5)]
+  ├─ ◄── [RedDoor base15(10,5)]
+  ├─ ◄── [BlueDoor base15(8,5)]
+  ├─ ◄── [Enemy:redGuard base15(7,5)] (HP=1150 ATK=651 DEF=860)
+  ├─ ◄── [YellowDoor base15(7,4)]
+  ├─ ◄── [YellowDoor base15(7,3)]
+  └─ ◄── [Enemy:redGuard base15(7,2)] (HP=1150 ATK=651 DEF=860)
+[Item: knife×5 (神剑之证) @ base10(6,3)]  (+5 Knives -> I337 | ~$2500)
+  ├─ ◄── [RedDoor base10(6,4)]
+  ├─ ◄── [Enemy:yellowKing base10(6,5)] (HP=635 ATK=600 DEF=500)
+  ├─ ◄── [Enemy:magicDragon base10(6,9)] (HP=1350 ATK=891 DEF=668)
+  ├─ ◄── [RedDoor base10(6,10)]
+  ├─ ◄── [Lava base10(10,11)]
+  ├─ ◄── [Enemy:ghostSkeleton base10(11,11)] (HP=295 ATK=404 DEF=282)
+  ├─ ◄── [Lava base10(11,5)]
+  └─ ◄── [Enemy:brownWizard base10(11,4)] (HP=450 ATK=100 DEF=302)
+[Item: sword3 (宝石剑) @ base7(1,8)]  (+30 ATK, +30 ac | ~$1410)
+  ├─ ◄── [KeyDoor base7(2,8)]
+  ├─ ◄── [Lava base7(3,8)]
+  ├─ ◄── [BlueDoor base7(5,11)]
+  ├─ ◄── [Enemy:blueGuard base7(6,11)] (HP=775 ATK=220 DEF=310)
+  ├─ ◄── [YellowDoor base7(6,8)]
+  ├─ ◄── [Enemy:zombieKnight base7(3,2)] (HP=511 ATK=353 DEF=230)
+  └─ ◄── [Enemy:blueKnight base7(2,2)] (HP=420 ATK=380 DEF=258)
+[Item: sword1 (铁剑) @ main4(4,6)]  (+8 ATK, +10 ac | ~$400)
+  └─ ◄── [Enemy:bluePriest main4(3,6)] (HP=65 ATK=10 DEF=5)
+[Item: shield3 (皮革之盾) @ main6(1,1)]  (+7 DEF, -5 dc | ~$645)
+  ├─ ◄── [Enemy:zombie main6(2,2)] (HP=190 ATK=90 DEF=33)
+  ├─ ◄── [Enemy:skeletonSoilder main6(2,3)] (HP=190 ATK=100 DEF=5)
+  ├─ ◄── [YellowDoor main6(4,4)]
+  ├─ ◄── [Enemy:bigBat main6(2,5)] (HP=66 ATK=55 DEF=12)
+  ├─ ◄── [Enemy:yellowGuard main6(2,7)] (HP=85 ATK=40 DEF=55)
+  ├─ ◄── [YellowDoor main6(3,7)]
+  └─ ◄── [Enemy:blackSlime main6(5,11)] (HP=80 ATK=37 DEF=9)
+[Item: shield1 (铁盾) @ main12(8,8)]  (+13 DEF, -5 dc | ~$855)
+  ├─ ◄── [SpecialDoor#1 main12(9,8)] (AND-GATE seal #1)
+  ├─ ◄── [Enemy:redBat main12(10,8)] (HP=210 ATK=185 DEF=70 | seal #1)
+  ├─ ◄── [Enemy:redBat main12(11,8)] (HP=210 ATK=185 DEF=70 | seal #1)
+  ├─ ◄── [Enemy:redBat main12(10,9)] (HP=210 ATK=185 DEF=70 | seal #1)
+  ├─ ◄── [Enemy:redBat main12(11,9)] (HP=210 ATK=185 DEF=70 | seal #1)
+  ├─ ◄── [RedDoor main12(11,7)]
+  ├─ ◄── [Enemy:skeletonSoilder main12(11,6)] (HP=190 ATK=100 DEF=5)
+  └─ ◄── [Enemy:rock main12(6,6)] (HP=30 ATK=45 DEF=70)
+[Item: shield2 (光之盾) @ main17(6,11)]  (+22 DEF, -5 dc | ~$1170)
+  ├─ ◄── [Enemy:blueGuard main17(5,11)] (HP=775 ATK=220 DEF=310)
+  ├─ ◄── [Enemy:blueGuard main17(4,11)] (HP=775 ATK=220 DEF=310)
+  ├─ ◄── [Enemy:brownWizard main17(2,9)] (HP=450 ATK=100 DEF=302)
+  ├─ ◄── [YellowDoor main17(5,8)]
+  └─ ◄── [Enemy:yellowKnight main17(5,7)] (HP=130 ATK=115 DEF=43)
+[Item: sword2 (长剑) @ main18(1,10)]  (+16 ATK, +20 ac | ~$800)
+  ├─ ◄── [Enemy:redBat main18(1,11)] (HP=210 ATK=185 DEF=70)
+  ├─ ◄── [Enemy:redBat main18(2,11)] (HP=210 ATK=185 DEF=70)
+  ├─ ◄── [Enemy:skeletonCaptain main18(4,11)] (HP=290 ATK=170 DEF=23)
+  ├─ ◄── [BlueDoor main18(6,11)]
+  ├─ ◄── [Enemy:yellowKnight main18(7,11)] (HP=130 ATK=115 DEF=43)
+  ├─ ◄── [Enemy:skeletonCaptain main18(8,11)] (HP=290 ATK=170 DEF=23)
+  ├─ ◄── [Enemy:yellowKnight main18(9,11)] (HP=130 ATK=115 DEF=43)
+  └─ ◄── [Enemy:redBat main18(11,10)] (HP=210 ATK=185 DEF=70)
+[Item: sword5 (勇者之剑) @ MOTA9(6,1)]  (+50 ATK, +50 ac | ~$2350)
+  ├─ ◄── [RedDoor MOTA9(6,2)]
+  ├─ ◄── [RedDoor MOTA9(6,3)]
+  └─ ◄── [Enemy:E336 MOTA9(6,6)] (HP=2350 ATK=1400 DEF=930)
+[Item: shield5 (勇者之盾) @ MOTA10(6,1)]  (+50 DEF, -5 dc | ~$2150)
+  ├─ ◄── [RedDoor MOTA10(6,2)]
+  ├─ ◄── [RedDoor MOTA10(6,3)]
+  └─ ◄── [Enemy:blackMagician MOTA10(6,4)] (HP=1650 ATK=220 DEF=920)
+[Item: superPotion (圣水 ×2 HP) @ base18(6,1)]  (Doubles current HP (save for Phase 8!) | ~$5000)
+  ├─ ◄── [SpecialDoor#4 base18(6,2)] (AND-GATE seal #4)
+  ├─ ◄── [Enemy:redSwordsman base18(1,1)] (HP=1065 ATK=894 DEF=770 | seal #4)
+  ├─ ◄── [Enemy:redSwordsman base18(11,1)] (HP=1065 ATK=894 DEF=770 | seal #4)
+  ├─ ◄── [Enemy:redSwordsman base18(1,11)] (HP=1065 ATK=894 DEF=770 | seal #4)
+  ├─ ◄── [Enemy:redSwordsman base18(11,11)] (HP=1065 ATK=894 DEF=770 | seal #4)
+  ├─ ◄── [Enemy:silverSlime base18(6,3)] (HP=1 ATK=0 DEF=0)
+  ├─ ◄── [Enemy:redKnight base18(5,3)] (HP=992 ATK=737 DEF=677)
+  └─ ◄── [Lava base18(4,3)]
+[Item: sword4 (灵光剑 + MOTA7) @ base17(11,11)]  (+40 ATK, +40 ac + MOTA7 | ~$2200)
+  ├─ ◄── [KeyDoor base17(11,10)]
+  ├─ ◄── [KeyDoor base17(11,9)]
+  ├─ ◄── [Enemy:redWizard base17(11,7)] (HP=875 ATK=120 DEF=513)
+  ├─ ◄── [BlueDoor base17(10,7)]
+  └─ ◄── [Enemy:brownWizard base17(9,8)] (HP=450 ATK=100 DEF=302)
+[Item: magic_amulet (魔法护符) @ base16(1,7)]  (Reduces magic enemy DEF by DEF/3 ($700) | ~$1400)
+  ├─ ◄── [KeyDoor base16(1,8)]
+  └─ ◄── [Enemy:brownWizard base16(1,10)] (HP=450 ATK=100 DEF=302)
+[Item: fly (黄金色羽根) @ main8(10,8)]  (Full-tower Teleport | ~$3000)
+  ├─ ◄── [Enemy:grayPriest main8(10,10)] (HP=190 ATK=20 DEF=20)
+  ├─ ◄── [Enemy:bluePriest main8(8,10)] (HP=65 ATK=10 DEF=5)
+  ├─ ◄── [Enemy:slimeMan main8(4,10)] (HP=90 ATK=79 DEF=24)
+  └─ ◄── [Enemy:bigBat main8(1,9)] (HP=66 ATK=55 DEF=12)
+[Item: superPotion (圣水 ×2 HP) @ MOTA7(6,1)]  (Doubles current HP (save for Phase 8!) | ~$5000)
+  ├─ ◄── [Enemy:silverSlime MOTA7(6,4)] (HP=1 ATK=0 DEF=0)
+  ├─ ◄── [BlueDoor MOTA7(6,5)]
+  └─ ◄── [YellowDoor MOTA7(6,7)]
+```
+
+## 3. Exact Single-Blocker Dominator Tree by Floor (`[Blocker] -> Subtree Rewards`)
 
 Every entry below is computed automatically via exact graph reachability without `node` (Pass 6 Dominator Tree). Branches marked `AUTO-PRUNE` cost more in series door gold than their entire dominated subtree loot!
 

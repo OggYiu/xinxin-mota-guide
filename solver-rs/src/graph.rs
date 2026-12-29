@@ -213,8 +213,25 @@ pub struct EventNode {
     pub on_main_spine: bool,
     /// True if this node lies on the shortest path to one of the 7 Shops (highest early priority!)
     pub on_shop_spine: bool,
+    /// Bitmask of named ItemMilestones (sword1..5, shield1..5, amulet, shoes, fly, knives) locally gated by this node!
+    pub milestone_mask: u32,
     /// Number of descendant nodes inside a pruned/leaf branch
     pub subtree_nodes: u16,
+}
+
+/// Named equipment / key-item milestone with its automatic local AND/OR unlock chain (doors + enemies + SpecialDoor seals).
+#[derive(Clone, Debug)]
+pub struct ItemMilestone {
+    pub id: u8,
+    pub name: String,
+    pub effect: String,
+    pub cell: u16,
+    pub target_region: u16,     // u16::MAX if milestone is an EventNode (e.g. sword4, amulet, fly)
+    pub target_node: u16,       // u16::MAX if milestone is an auto-free item inside target_region
+    pub local_blockers: Vec<u16>, // local prerequisite nodes on same floor (including AND-gate enemies!)
+    pub gold_val: i32,
+    pub is_shield: bool,
+    pub is_sword: bool,
 }
 
 pub const MAX_REGIONS: usize = 768;
@@ -240,6 +257,7 @@ pub struct WorldGraph {
     pub node_base25_portal: u16,
     pub node_sp_b18: u16,
     pub node_sp_mota7: u16,
+    pub milestones: Vec<ItemMilestone>,
     pub active_nodes: usize,
     pub pruned_nodes: usize,
     pub active_regions: usize,
@@ -434,6 +452,7 @@ impl WorldGraph {
                             dom_door_cost: 0,
                             on_main_spine: false,
                             on_shop_spine: false,
+                            milestone_mask: 0,
                             subtree_nodes: 0,
                         });
                     }
@@ -904,35 +923,134 @@ impl WorldGraph {
                     guard += 1;
                 }
             }
-        }
 
-        let active_nodes = nodes.iter().filter(|n| !n.pruned).count();
-        let pruned_nodes = nodes.len() - active_nodes;
-        let active_regions = regions.iter().filter(|r| !r.pruned).count();
-        let pruned_regions = regions.len() - active_regions;
+            // Pass 8: Extract Named Equipment & Key-Item Milestones with Automatic Local AND/OR Blocker Chains!
+            // Catches multi-enemy AND-gates like main12 SpecialDoor#1 (4x redBat -> shield1!) & main17 blueGuard×2 -> shield2!
+            let mut ms_specs: Vec<(String, String, usize, u16, u16, i32, bool, bool)> = Vec::new();
+            // 1) Auto-free equipment/relic tiles inside regions
+            for f in 0..NUM_FLOORS {
+                if f == wd.f_base25 || f == wd.f_mota8 { continue; }
+                for y in 0..13 {
+                    for x in 0..13 {
+                        let c = pack_cell(f, x, y);
+                        let b = live_block(c);
+                        let rid = cell_to_region[c];
+                        if rid == u16::MAX { continue; }
+                        let v = &wd.values;
+                        let item_meta: Option<(&str, String, i32, bool, bool)> = match b {
+                            35 => Some(("sword1 (铁剑)", format!("+{} ATK, +10 ac", v.sword[0]), 400, false, true)),
+                            36 => Some(("shield1 (铁盾)", format!("+{} DEF, -5 dc", v.shield[0]), 855, true, false)),
+                            37 => Some(("sword2 (长剑)", format!("+{} ATK, +20 ac", v.sword[1]), 800, false, true)),
+                            38 => Some(("shield2 (光之盾)", format!("+{} DEF, -5 dc", v.shield[1]), 1170, true, false)),
+                            39 => Some(("sword3 (宝石剑)", format!("+{} ATK, +30 ac", v.sword[2]), 1410, false, true)),
+                            40 => Some(("shield3 (皮革之盾)", format!("+{} DEF, -5 dc", v.shield[2]), 645, true, false)),
+                            42 => Some(("shield4 (圣光十字盾)", format!("+{} DEF, -5 dc", v.shield[3]), 1625, true, false)),
+                            43 => Some(("sword5 (勇者之剑)", format!("+{} ATK, +50 ac", v.sword[4]), 2350, false, true)),
+                            44 => Some(("shield5 (勇者之盾)", format!("+{} DEF, -5 dc", v.shield[4]), 2150, true, false)),
+                            64 => Some(("shoes (冰护符)", "Lava Immunity (0 dmg)".to_string(), 900, false, false)),
+                            62 if f == wd.f_base10 && x == 6 && y == 3 => Some(("knife×5 (神剑之证)", "+5 Knives -> I337".to_string(), 2500, false, false)),
+                            _ => None,
+                        };
+                        if let Some((nm, eff, gval, is_sh, is_sw)) = item_meta {
+                            ms_specs.push((nm.to_string(), eff, c, rid, u16::MAX, gval, is_sh, is_sw));
+                        }
+                    }
+                }
+            }
+            // 2) Event-node milestones (fly, amulet, sword4+MOTA7, superPotion×2)
+            for nu in 0..nn {
+                if nodes[nu].pruned { continue; }
+                let c = nodes[nu].cell as usize;
+                let meta: Option<(&str, String, i32, bool, bool)> = match nodes[nu].kind {
+                    NodeKind::Special(SpecialEvent::NpcMain8Fly) => Some(("fly (黄金色羽根)", "Full-tower Teleport".to_string(), 3000, false, false)),
+                    NodeKind::Special(SpecialEvent::NpcBase16Amulet) => Some(("magic_amulet (魔法护符)", "Reduces magic enemy DEF by DEF/3 ($700)".to_string(), 1400, true, false)),
+                    NodeKind::Special(SpecialEvent::PortalBase17Mota7) => Some(("sword4 (灵光剑 + MOTA7)", format!("+{} ATK, +40 ac + MOTA7", wd.values.sword[3]), 2200, false, true)),
+                    NodeKind::SuperPotion => Some(("superPotion (圣水 ×2 HP)", "Doubles current HP (save for Phase 8!)".to_string(), 5000, false, false)),
+                    _ => None,
+                };
+                if let Some((nm, eff, gval, is_sh, is_sw)) = meta {
+                    ms_specs.push((nm.to_string(), eff, c, u16::MAX, nu as u16, gval, is_sh, is_sw));
+                }
+            }
 
-        WorldGraph {
-            regions,
-            nodes,
-            cell_to_region,
-            cell_to_node,
-            start_region,
-            start_node_base1,
-            region_base3,
-            region_mota1,
-            region_mota6,
-            region_mota7,
-            region_mota9,
-            region_mota10,
-            region_main10_drop,
-            node_bad_princess,
-            node_base25_portal,
-            node_sp_b18,
-            node_sp_mota7,
-            active_nodes,
-            pruned_nodes,
-            active_regions,
-            pruned_regions,
+            let mut milestones: Vec<ItemMilestone> = Vec::with_capacity(ms_specs.len());
+            for (midx, (name, effect, cell, trig_reg, trig_node, gold_val, is_shield, is_sword)) in ms_specs.into_iter().enumerate() {
+                if midx >= 32 { break; }
+                let (mf, _, _) = unpack_cell(cell);
+                let start_v = if trig_node != u16::MAX { nr + trig_node as usize } else { trig_reg as usize };
+                let mut local_blockers: Vec<u16> = Vec::new();
+                let mut cur = parent[start_v];
+                let mut guard = 0;
+                // Trace up the local floor's unlock chain (stopping when leaving the item's floor or after 8 blockers)
+                while cur != usize::MAX && guard < 32 && local_blockers.len() < 8 {
+                    if cur >= nr {
+                        let nid = (cur - nr) as u16;
+                        let (nf, _, _) = unpack_cell(nodes[nid as usize].cell as usize);
+                        if nf != mf { break; }
+                        if !local_blockers.contains(&nid) {
+                            local_blockers.push(nid);
+                        }
+                        // Expand AND-gate SpecialDoor(tag) -> pull in ALL seal-breaking enemies with matching door_tag!
+                        if let NodeKind::SpecialDoor(tag) = nodes[nid as usize].kind {
+                            for on in &nodes {
+                                if on.pruned { continue; }
+                                if let NodeKind::Enemy { door_tag, .. } = on.kind {
+                                    if door_tag == tag && !local_blockers.contains(&on.id) {
+                                        local_blockers.push(on.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    cur = parent[cur];
+                    guard += 1;
+                }
+                for &bnid in &local_blockers {
+                    nodes[bnid as usize].milestone_mask |= 1u32 << midx;
+                }
+                milestones.push(ItemMilestone {
+                    id: midx as u8,
+                    name,
+                    effect,
+                    cell: cell as u16,
+                    target_region: trig_reg,
+                    target_node: trig_node,
+                    local_blockers,
+                    gold_val,
+                    is_shield,
+                    is_sword,
+                });
+            }
+
+            let active_nodes = nodes.iter().filter(|n| !n.pruned).count();
+            let pruned_nodes = nodes.len() - active_nodes;
+            let active_regions = regions.iter().filter(|r| !r.pruned).count();
+            let pruned_regions = regions.len() - active_regions;
+
+            return WorldGraph {
+                regions,
+                nodes,
+                cell_to_region,
+                cell_to_node,
+                start_region,
+                start_node_base1,
+                region_base3,
+                region_mota1,
+                region_mota6,
+                region_mota7,
+                region_mota9,
+                region_mota10,
+                region_main10_drop,
+                node_bad_princess,
+                node_base25_portal,
+                node_sp_b18,
+                node_sp_mota7,
+                milestones,
+                active_nodes,
+                pruned_nodes,
+                active_regions,
+                pruned_regions,
+            };
         }
     }
 
@@ -1037,7 +1155,38 @@ impl WorldGraph {
         let _ = writeln!(out, "  M7 --> B24");
         let _ = writeln!(out, "```");
         let _ = writeln!(out);
-        let _ = writeln!(out, "## 2. Exact Single-Blocker Dominator Tree by Floor (`[Blocker] -> Subtree Rewards`)");
+        let _ = writeln!(out, "## 2. Equipment & Key-Item Unlock Tree (AND/OR Blocker Chains)");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "Automatically traced from the 57-floor graph (Pass 8), including multi-enemy **AND-gates** (`SpecialDoor#1..#4`) so both humans and the neural/Monte-Carlo optimizer see the exact prerequisites for every weapon, shield, and relic:");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "```text");
+        for ms in &self.milestones {
+            let (f, x, y) = unpack_cell(ms.cell as usize);
+            let _ = writeln!(out, "[Item: {} @ {}({},{})]  ({} | ~${})", ms.name, wd.floor_ids[f], x, y, ms.effect, ms.gold_val);
+            if ms.local_blockers.is_empty() {
+                let _ = writeln!(out, "  └─ directly accessible on floor entrance");
+            } else {
+                for (bi, &bnid) in ms.local_blockers.iter().enumerate() {
+                    let conn = if bi + 1 == ms.local_blockers.len() { "└─" } else { "├─" };
+                    let tag = match self.nodes[bnid as usize].kind {
+                        NodeKind::SpecialDoor(t) => format!(" (AND-GATE seal #{})", t),
+                        NodeKind::Enemy { eid, door_tag, .. } => {
+                            let e = wd.enemies[eid as usize];
+                            if door_tag > 0 {
+                                format!(" (HP={} ATK={} DEF={} | seal #{})", e.hp, e.atk, e.def, door_tag)
+                            } else {
+                                format!(" (HP={} ATK={} DEF={})", e.hp, e.atk, e.def)
+                            }
+                        }
+                        _ => String::new(),
+                    };
+                    let _ = writeln!(out, "  {} ◄── {}{}", conn, self.node_label(wd, bnid), tag);
+                }
+            }
+        }
+        let _ = writeln!(out, "```");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "## 3. Exact Single-Blocker Dominator Tree by Floor (`[Blocker] -> Subtree Rewards`)");
         let _ = writeln!(out);
         let _ = writeln!(out, "Every entry below is computed automatically via exact graph reachability without `node` (Pass 6 Dominator Tree). Branches marked `AUTO-PRUNE` cost more in series door gold than their entire dominated subtree loot!");
         let _ = writeln!(out);
@@ -1089,6 +1238,78 @@ impl WorldGraph {
                 let _ = writeln!(out, "```");
             }
         }
+        out
+    }
+
+    /// Export compact JSON summary of the 57-floor graph, all 16 Item Milestones (AND/OR chains),
+    /// and key Dominator Tree entries for the Next.js Neural Training Studio!
+    pub fn export_tree_json(&self, wd: &WorldData) -> String {
+        fn esc(s: &str) -> String {
+            s.replace('\\', "\\\\").replace('"', "\\\"")
+        }
+        let mut out = String::with_capacity(32 * 1024);
+        out.push_str(&format!(
+            "{{\"rawTiles\":{},\"activeRegions\":{},\"prunedRegions\":{},\"activeNodes\":{},\"prunedNodes\":{},\"milestones\":[",
+            TOTAL_CELLS, self.active_regions, self.pruned_regions, self.active_nodes, self.pruned_nodes
+        ));
+        for (mi, ms) in self.milestones.iter().enumerate() {
+            if mi > 0 { out.push(','); }
+            let (f, x, y) = unpack_cell(ms.cell as usize);
+            out.push_str(&format!(
+                "{{\"id\":{},\"name\":\"{}\",\"effect\":\"{}\",\"floor\":\"{}\",\"x\":{},\"y\":{},\"goldVal\":{},\"isShield\":{},\"isSword\":{},\"blockers\":[",
+                ms.id, esc(&ms.name), esc(&ms.effect), wd.floor_ids[f], x, y, ms.gold_val, ms.is_shield, ms.is_sword
+            ));
+            for (bi, &bnid) in ms.local_blockers.iter().enumerate() {
+                if bi > 0 { out.push(','); }
+                let bn = &self.nodes[bnid as usize];
+                let (bf, bx, by) = unpack_cell(bn.cell as usize);
+                let kind_str = match bn.kind {
+                    NodeKind::SpecialDoor(t) => format!("SpecialDoor#{}", t),
+                    NodeKind::Enemy { eid, door_tag, .. } => {
+                        let e = wd.enemies[eid as usize];
+                        if door_tag > 0 {
+                            format!("Enemy:{} (HP:{} ATK:{} DEF:{} seal#{})", wd.enemy_ids[eid as usize], e.hp, e.atk, e.def, door_tag)
+                        } else {
+                            format!("Enemy:{} (HP:{} ATK:{} DEF:{})", wd.enemy_ids[eid as usize], e.hp, e.atk, e.def)
+                        }
+                    }
+                    NodeKind::YellowDoor => "YellowDoor".to_string(),
+                    NodeKind::BlueDoor => "BlueDoor".to_string(),
+                    NodeKind::RedDoor => "RedDoor".to_string(),
+                    NodeKind::GreenDoor => "GreenDoor".to_string(),
+                    NodeKind::KeyDoor => "KeyDoor".to_string(),
+                    NodeKind::Lava => "Lava".to_string(),
+                    _ => format!("{:?}", bn.kind),
+                };
+                out.push_str(&format!(
+                    "{{\"nid\":{},\"floor\":\"{}\",\"x\":{},\"y\":{},\"label\":\"{}\"}}",
+                    bnid, wd.floor_ids[bf], bx, by, esc(&kind_str)
+                ));
+            }
+            out.push_str("]}");
+        }
+        out.push_str("],\"dominators\":[");
+        let mut first_d = true;
+        for n in &self.nodes {
+            if n.pruned || n.dom_regions == 0 { continue; }
+            if !matches!(n.kind, NodeKind::YellowDoor | NodeKind::BlueDoor | NodeKind::RedDoor | NodeKind::GreenDoor | NodeKind::KeyDoor) {
+                continue;
+            }
+            let (f, x, y) = unpack_cell(n.cell as usize);
+            let val = n.dom_loot.approx_gold_value();
+            let cost = n.dom_door_cost;
+            let auto_prune = !n.on_main_spine && !n.dom_has_key_event && n.dom_shops == 0 && cost > 0 && val < cost;
+            let is_prog = n.dom_has_key_event && n.dom_regions >= 6;
+            if !first_d { out.push(','); }
+            first_d = false;
+            out.push_str(&format!(
+                "{{\"nid\":{},\"label\":\"{}\",\"floor\":\"{}\",\"x\":{},\"y\":{},\"spine\":\"{}\",\"regions\":{},\"loot\":\"{}\",\"val\":{},\"cost\":{},\"autoPrune\":{},\"isProgression\":{}}}",
+                n.id, esc(&self.node_label(wd, n.id)), wd.floor_ids[f], x, y,
+                if n.on_shop_spine { "shop" } else if n.on_main_spine { "main" } else { "side" },
+                n.dom_regions, esc(&n.dom_loot.summary()), val, cost, auto_prune, is_prog
+            ));
+        }
+        out.push_str("]}");
         out
     }
 }

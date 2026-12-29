@@ -168,7 +168,7 @@ const EMBLEM_CONFIGS = [
     routeFile: 'route_brave.json',
     outFile: 'guide_brave.json',
     h5routeFile: 'route_brave.h5route',
-    expected: { hp: 120360, lv: 78, atk: 1077, def: 1156, agi: 15, money: 91, exp: 10 },
+    expected: { hp: 124299, lv: 81, atk: 1087, def: 1161, agi: 15, money: 132, exp: 20 },
     phaseDefs: [
       {
         id: 0, title: '阶段 1 · 主塔开荒与拿锄头', shortTitle: '主塔开荒',
@@ -208,15 +208,15 @@ const EMBLEM_CONFIGS = [
       },
       {
         id: 6, title: '阶段 7 · 终局全资源联合 DP 灌血', shortTitle: '终局灌血',
-        subtitle: '清卖余钥 → 52×3F + 9×B5F 买血',
-        summary: '卖光全部富余钥匙，由终局联合 DP 将最优攻防锁定在 ATK 1075 / DEF 1154，其余全部金币与经验梭哈买血！',
+        subtitle: '清卖余钥 → 终局攻防临界与 3F/B5F 买血',
+        summary: '卖光全部富余钥匙，由神经策略 + 终局联合 DP 将最优攻防锁定在 ATK 1087 / DEF 1161，其余全部金币与经验梭哈买血！',
         guardrail: '勇者 Lv3 靠 +DEF/4 真实伤害只需 ATK≥1052 即可破防魔王，多余金币全买血 ×4 收益远超堆防！',
       },
       {
         id: 7, title: '阶段 8 · 双圣水 ×4 与决战魔王', shortTitle: '决战通关',
         subtitle: 'B18F/MOTA7 ×4 → B25F 魔王 → MOTA8',
-        summary: '连喝两瓶圣水使体力 ×4（超 17 万血），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 120,360 HP 勇者真结局！',
-        guardrail: '最终以 120,360 HP（LV 78 · ATK 1077 · DEF 1156）达成官方 0-HP 校验勇者之证真结局！',
+        summary: '连喝两瓶圣水使体力 ×4（超 17 万血），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 124,299 HP 勇者真结局！',
+        guardrail: '最终以 124,299 HP（LV 81 · ATK 1087 · DEF 1161）达成官方 0-HP 校验勇者之证真结局！',
       },
     ],
   },
@@ -227,7 +227,7 @@ const EMBLEM_CONFIGS = [
     routeFile: 'route_tyrant.json',
     outFile: 'guide_tyrant.json',
     h5routeFile: 'route_tyrant.h5route',
-    expected: { hp: 40825, lv: 78, atk: 1310, def: 1021, agi: 15, money: 29, exp: 13 },
+    expected: { hp: 45206, lv: 79, atk: 1310, def: 1028, agi: 15, money: 100, exp: 13 },
     phaseDefs: [
       {
         id: 0, title: '阶段 1 · 主塔速攻与假公主', shortTitle: '主塔开荒',
@@ -274,8 +274,8 @@ const EMBLEM_CONFIGS = [
       {
         id: 7, title: '阶段 8 · 双圣水 ×4 与决战魔王', shortTitle: '决战通关',
         subtitle: 'B18F/MOTA7 ×4 → B25F 魔王 → MOTA8',
-        summary: '连喝两瓶圣水使体力 ×4（近 8.7 万血），直闯 B25F 强杀魔王·格勒第，进入 MOTA8 达成 40,825 HP 霸者真结局！',
-        guardrail: '最终以 40,825 HP（LV 78 · ATK 1310 · DEF 1021）达成官方 0-HP 校验霸者之证真结局！',
+        summary: '连喝两瓶圣水使体力 ×4（超 9 万血），直闯 B25F 强杀魔王·格勒第，进入 MOTA8 达成 45,206 HP 霸者真结局！',
+        guardrail: '最终以 45,206 HP（LV 79 · ATK 1310 · DEF 1028）达成官方 0-HP 校验霸者之证真结局！',
       },
     ],
   },

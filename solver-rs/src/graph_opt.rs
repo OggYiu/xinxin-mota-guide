@@ -8,6 +8,7 @@
 use crate::combat::{has_special, js_round, CombatEngine, PROOF_BRAVE, PROOF_NONE, PROOF_SAGE, PROOF_TYRANT, UNBREAKABLE};
 use crate::data::*;
 use crate::graph::*;
+use crate::neural_mc::{PolicyContext, ECON_IN, NODE_IN};
 use crate::solver::XorShift64;
 
 /// Abstract action recorded during fast graph play for 1-to-1 Grid Materialization.
@@ -556,13 +557,28 @@ impl GraphState {
 }
 
 /// Complete constructive 57-floor solver running PURELY on the bitmask Region-Event Graph!
-/// Runs in ~0.2 - 0.6 ms per full game!
+/// Runs in ~0.2 - 1.8 ms per full game!
 pub fn solve_graph(
     wd: &WorldData,
     wg: &WorldGraph,
     ce: &mut CombatEngine,
     g: &GraphGenome,
     record: bool,
+) -> Result<GraphState, u8> {
+    solve_graph_with_policy(wd, wg, ce, g, record, None)
+}
+
+/// Policy-guided 57-floor Region-Event Graph solver supporting:
+/// - Item-Milestone AND/OR unlock-ROI lookahead (automatic early shield1/shield2/sword rushing!)
+/// - Neural Policy (NodeMLP + EconMLP) priority & economy modulation
+/// - Monte Carlo NRPA softmax sampling + branching trace capture!
+pub fn solve_graph_with_policy(
+    wd: &WorldData,
+    wg: &WorldGraph,
+    ce: &mut CombatEngine,
+    g: &GraphGenome,
+    record: bool,
+    mut policy: Option<&mut PolicyContext<'_>>,
 ) -> Result<GraphState, u8> {
     let mut s = GraphState::new(wg, record);
     let e_bad_p = wd.enemy_idx("badPrincess");
@@ -1134,12 +1150,30 @@ pub fn solve_graph(
                         } else if phase == 1 && s.atk < 58 && f_en[..nf].iter().any(|&(eu, _)| wd.enemies[eu].def >= s.atk) {
                             1
                         } else if nf > 0 {
+                            let econ_atk_shift: i32 = if let Some(ref pctx) = policy {
+                                if let Some(nn) = pctx.nn {
+                                    let ex = [
+                                        phase as f32 / 5.0,
+                                        (s.lv as f32 / 80.0).min(1.5),
+                                        (s.atk as f32 / 1400.0).min(1.5),
+                                        (s.def as f32 / 1400.0).min(1.5),
+                                        (s.hp as f32 / (s.hp as f32 + 3000.0)).clamp(0.0, 1.0),
+                                        (s.money as f32 / (s.money as f32 + 3000.0)).clamp(0.0, 1.0),
+                                        (s.exp as f32 / (s.exp as f32 + 800.0)).clamp(0.0, 1.0),
+                                        (s.t3 as f32 / 180.0).min(1.5),
+                                        (s.tb as f32 / 180.0).min(1.5),
+                                        s.proof_lv as f32 / 3.0,
+                                    ];
+                                    (nn.eval_econ(&ex)[0] * 28.0) as i32
+                                } else { 0 }
+                            } else { 0 };
+                            let eff_w_a = (if phase == 1 { 56 } else { g.atk_weight_mid } + econ_atk_shift).clamp(5, 95);
                             let base_v = eval_fr(&s, ce);
                             s.atk += 6;
-                            let gain_a = (base_v - eval_fr(&s, ce)) * (if phase == 1 { 56 } else { g.atk_weight_mid }) as i64;
+                            let gain_a = (base_v - eval_fr(&s, ce)) * eff_w_a as i64;
                             s.atk -= 6;
                             s.def += 6;
-                            let gain_d = (base_v - eval_fr(&s, ce)) * (if phase == 1 { 44 } else { 100 - g.atk_weight_mid }) as i64;
+                            let gain_d = (base_v - eval_fr(&s, ce)) * (100 - eff_w_a) as i64;
                             s.def -= 6;
                             if gain_a > gain_d { 1 }
                             else if gain_d > gain_a { 2 }
@@ -1158,13 +1192,146 @@ pub fn solve_graph(
         let b25_avail = b25_now;
 
         // Step D: Pick BEST non-free frontier action (Doors, KeyDoors, Profitable Enemies, Bosses, Knives, Lava)!
+        // Supports Item-Milestone Unlock-ROI Rush + Neural NodeMLP/EconMLP + Monte Carlo NRPA Softmax Sampling!
         let mut best_score: i64 = i64::MIN;
         let mut best_act: Option<(u16, bool)> = None; // (nid, use_knife)
+        let mut top_k: [(u16, bool, i64); 8] = [(0, false, i64::MIN); 8];
+        let mut n_top: usize = 0;
+
+        let econ_ctrl: [f32; 4] = if let Some(ref pctx) = policy {
+            if let Some(nn) = pctx.nn {
+                let ex: [f32; ECON_IN] = [
+                    phase as f32 / 5.0,
+                    (s.lv as f32 / 80.0).min(1.5),
+                    (s.atk as f32 / 1400.0).min(1.5),
+                    (s.def as f32 / 1400.0).min(1.5),
+                    (s.hp as f32 / (s.hp as f32 + 3000.0)).clamp(0.0, 1.0),
+                    (s.money as f32 / (s.money as f32 + 3000.0)).clamp(0.0, 1.0),
+                    (s.exp as f32 / (s.exp as f32 + 800.0)).clamp(0.0, 1.0),
+                    (s.t3 as f32 / 180.0).min(1.5),
+                    (s.tb as f32 / 180.0).min(1.5),
+                    s.proof_lv as f32 / 3.0,
+                ];
+                nn.eval_econ(&ex)
+            } else { [0.0; 4] }
+        } else { [0.0; 4] };
+        let eff_roi_thresh = (g.roi_thresh + (econ_ctrl[3] * 12.0) as i32).clamp(3, 65);
+
+        // Precompute live remaining HP unlock cost for each uncollected ItemMilestone (O(1) — ~15 milestones!)
+        let mut ms_active = [false; 32];
+        let mut ms_rem_dmg = [0i32; 32];
+        let mut ms_val = [0i32; 32];
+        if policy.is_some() {
+            for (mi, ms) in wg.milestones.iter().enumerate() {
+                if mi >= 32 { break; }
+                let collected = if ms.target_node != u16::MAX {
+                    s.is_node_opened(ms.target_node)
+                } else {
+                    s.is_reg_unlocked(ms.target_region)
+                };
+                if collected { continue; }
+                let mut tot_d: i64 = 0;
+                let mut unbreak = false;
+                for &bnid in &ms.local_blockers {
+                    if s.is_node_opened(bnid) { continue; }
+                    match wg.nodes[bnid as usize].kind {
+                        NodeKind::Enemy { eid, rebirth1, rebirth2, .. } => {
+                            let (d, _, _) = s.calc_chain_dmg(wd, ce, eid, rebirth1, rebirth2);
+                            if d == UNBREAKABLE { unbreak = true; break; }
+                            tot_d += d as i64;
+                        }
+                        NodeKind::Lava => {
+                            if !s.shoes { tot_d += wd.values.lava_damage as i64; }
+                        }
+                        _ => {}
+                    }
+                }
+                if !unbreak {
+                    ms_active[mi] = true;
+                    ms_rem_dmg[mi] = tot_d.min(100_000) as i32;
+                    ms_val[mi] = ms.gold_val;
+                }
+            }
+        }
 
         let has_pw = s.has_frontier_kind(wg, NodeKind::PoisonWine);
         let ww_cnt = s.count_frontier_kind(wg, NodeKind::WeakWine);
         let has_ww = ww_cnt > 0;
         let has_doc = s.has_frontier_kind(wg, NodeKind::Special(SpecialEvent::NpcBase9Doctor));
+
+        let mut push_cand = |nid: u16, is_kn: bool, mut sc: i64, live_dmg: i32, en_mon: i32, en_ex: i32| {
+            let n = &wg.nodes[nid as usize];
+            let mut m_best_val = 0i32;
+            let mut m_best_dmg = 100_000i32;
+            if let Some(ref pctx) = policy {
+                // Live Item-Milestone AND/OR Rush bonus (e.g. shield1 main12 4x redBat, shield2 main17!)
+                let mut mmask = n.milestone_mask;
+                while mmask != 0 {
+                    let mi = mmask.trailing_zeros() as usize;
+                    mmask &= mmask - 1;
+                    if mi < wg.milestones.len() && ms_active[mi] {
+                        let ms = &wg.milestones[mi];
+                        let rem_d = ms_rem_dmg[mi];
+                        if ms_val[mi] > m_best_val {
+                            m_best_val = ms_val[mi];
+                            m_best_dmg = rem_d;
+                        }
+                        let rush_mult = if ms.is_shield {
+                            0.35 + 0.35 * econ_ctrl[1]
+                        } else if ms.is_sword {
+                            0.45 + 0.35 * econ_ctrl[2]
+                        } else {
+                            0.25
+                        };
+                        let max_rush_dmg = ((ms.gold_val as f32) * rush_mult).max(20.0) as i32;
+                        if rem_d <= max_rush_dmg && (rem_d as i64) + 120 < s.hp {
+                            sc += 18_000 + ((ms.gold_val - rem_d * 2).clamp(0, 2000) as i64) * 5;
+                        }
+                    }
+                }
+                // Neural NodeMLP evaluation!
+                if let Some(nn) = pctx.nn {
+                    let dom_v = if n.dom_regions > 0 { n.dom_loot.approx_gold_value() } else { 200 };
+                    let is_en = matches!(n.kind, NodeKind::Enemy { .. });
+                    let is_dr = matches!(n.kind, NodeKind::YellowDoor | NodeKind::BlueDoor | NodeKind::RedDoor | NodeKind::KeyDoor | NodeKind::GreenDoor);
+                    let is_pw = match n.kind {
+                        NodeKind::Enemy { eid, .. } => (wd.enemies[eid as usize].sp_mask & ((1u64 << 12) | (1u64 << 13))) != 0,
+                        _ => false,
+                    };
+                    let feat: [f32; NODE_IN] = [
+                        ((1.0 + live_dmg.max(0) as f32).ln()) * 0.12,
+                        (live_dmg.max(0) as f32 / (s.hp.max(1) as f32)).min(2.0),
+                        ((en_mon + en_ex * 2) as f32 / (live_dmg.max(0) as f32 + 25.0)).min(4.0),
+                        (dom_v as f32 / 1500.0).min(3.0),
+                        ((dom_v - n.dom_door_cost) as f32 / 1500.0).clamp(-2.0, 3.0),
+                        if n.on_main_spine { 1.0 } else { 0.0 },
+                        if n.on_shop_spine { 1.0 } else { 0.0 },
+                        if is_dr { 1.0 } else { 0.0 },
+                        if is_en { 1.0 } else { 0.0 },
+                        if is_pw { 1.0 } else { 0.0 },
+                        (m_best_val as f32 / 2000.0).min(2.5),
+                        if m_best_val > 0 { ((1.0 + m_best_dmg.max(0) as f32).ln()) * 0.12 } else { 0.0 },
+                        phase as f32 / 5.0,
+                        (s.hp as f32 / (s.hp as f32 + 2000.0)).clamp(0.0, 1.0),
+                        s.atk as f32 / ((s.atk + s.def).max(1) as f32),
+                        if s.rk > reserve_rk { 1.0 } else { 0.0 },
+                    ];
+                    sc += nn.eval_node(&feat);
+                }
+            }
+            if sc > best_score {
+                best_score = sc;
+                best_act = Some((nid, is_kn));
+            }
+            if n_top < 8 {
+                top_k[n_top] = (nid, is_kn, sc);
+                n_top += 1;
+            } else {
+                let mut wi = 0;
+                for j in 1..8 { if top_k[j].2 < top_k[wi].2 { wi = j; } }
+                if sc > top_k[wi].2 { top_k[wi] = (nid, is_kn, sc); }
+            }
+        };
 
         for w in 0..NODE_WORDS {
             let mut bits = s.frontier_node[w];
@@ -1192,8 +1359,7 @@ pub fn solve_graph(
                     NodeKind::YellowDoor => {
                         if !unlocks_new { continue; }
                         if trapped_main10 && nid == m10_esc_yd && s.yk > 0 {
-                            best_score = 1_800_000;
-                            best_act = Some((nid, false));
+                            push_cand(nid, false, 1_800_000, 0, 0, 0);
                             continue;
                         }
                         if s.yk > 0 || (s.has_shop(SHOP_KEY) && s.money >= 20) {
@@ -1211,7 +1377,7 @@ pub fn solve_graph(
                                     else if n.dom_regions == 0 { 10_000 }
                                     else { 0 };
                                 let sc = 860_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10;
-                                if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                                push_cand(nid, false, sc, 0, 0, 0);
                             }
                         }
                     }
@@ -1230,7 +1396,7 @@ pub fn solve_graph(
                                     else if n.dom_loot.rk > 0 || n.dom_loot.gk > 0 { 80_000 }
                                     else { 0 };
                                 let sc = 840_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10;
-                                if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                                push_cand(nid, false, sc, 0, 0, 0);
                             }
                         }
                     }
@@ -1270,7 +1436,7 @@ pub fn solve_graph(
                         };
                         if allow {
                             let prio = if is_mota9 || is_mota10 || is_prog { 970_000 } else { 880_000 } + dom_val.min(5000) as i64;
-                            if prio > best_score { best_score = prio; best_act = Some((nid, false)); }
+                            push_cand(nid, false, prio, 0, 0, 0);
                         }
                     }
                     NodeKind::GreenDoor => {
@@ -1278,7 +1444,7 @@ pub fn solve_graph(
                         // base22 col 11 has 4 greenDoors -> only open when we have all 4 greenKeys (or already started)!
                         if s.gk >= 1 && (s.gk >= 4 || ny < 4) {
                             let sc = 940_000 - (ny as i64) * 100;
-                            if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                            push_cand(nid, false, sc, 0, 0, 0);
                         }
                     }
                     NodeKind::KeyDoor => {
@@ -1296,31 +1462,28 @@ pub fn solve_graph(
                                 let ok_kd = is_m10_col || is_prog || (n.dom_regions > 0 && dom_val >= eff_cost);
                                 if ok_kd {
                                     let sc = if is_m10_col { 870_000 } else if is_prog { 850_000 } else { 780_000 + (dom_val - eff_cost).clamp(-200, 3000) as i64 * 5 };
-                                    if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                                    push_cand(nid, false, sc, 0, 0, 0);
                                 }
                             }
                         }
                     }
                     NodeKind::Lava => {
                         if !unlocks_new { continue; }
+                        let lc = if s.shoes { 0 } else { wd.values.lava_damage };
                         if nf == wd.f_base24 {
                             // Clear MOTA9 (sword5) & MOTA10 (shield5) BEFORE walking base24's 9 lava tiles to base25!
                             let m9_wait = s.ac < 150 && s.is_reg_unlocked(wg.region_mota9);
                             let m10_wait = !mota10_done && s.is_reg_unlocked(wg.region_mota10);
                             if s.hp > 150 && !m9_wait && !m10_wait {
-                                let sc = 830_000;
-                                if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                                push_cand(nid, false, 830_000, lc, 0, 0);
                             }
                         } else if n.on_main_spine && s.hp > 220 {
                             // Cross spine lava (e.g. base15(3..5,1) -> shield4!) cleanly!
-                            let sc = 825_000;
-                            if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                            push_cand(nid, false, 825_000, lc, 0, 0);
                         } else if s.hp > 150 && phase <= 3 {
-                            let sc = 760_000;
-                            if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                            push_cand(nid, false, 760_000, lc, 0, 0);
                         } else if s.hp > 150 {
-                            let sc = 650_000;
-                            if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                            push_cand(nid, false, 650_000, lc, 0, 0);
                         }
                     }
                     NodeKind::Enemy { eid, rebirth1, rebirth2, door_tag } => {
@@ -1335,11 +1498,10 @@ pub fn solve_graph(
                                 || (nf == wd.f_base21 && nx == 11 && ny == 7)
                                 || (nf == wd.f_base22 && ((nx == 10 && ny == 7) || (nx == 11 && ny == 9))));
                             if is_std_sr && (g.knife_mode == 0 || dmg == UNBREAKABLE || dmg > 100) {
-                                let sc = 955_000;
-                                if sc > best_score { best_score = sc; best_act = Some((nid, true)); }
+                                push_cand(nid, true, 955_000, 0, 1, 1);
                             } else if g.knife_mode == 1 && (dmg == UNBREAKABLE || dmg > 900 || is_weak_m) && phase >= 4 {
                                 let sc = 910_000 + (if dmg == UNBREAKABLE { 5000 } else { dmg.min(10000) }) as i64;
-                                if sc > best_score { best_score = sc; best_act = Some((nid, true)); }
+                                push_cand(nid, true, sc, 0, 1, 1);
                             }
                         }
 
@@ -1355,7 +1517,7 @@ pub fn solve_graph(
                             || n.adj_nodes.iter().any(|&on| !wg.nodes[on as usize].pruned && !s.is_node_opened(on));
 
                         // Respect ROI on dead-end optional enemies (never take negative-HP optional fights!)
-                        let val_hp = ((mon + ex) * g.roi_thresh) / 10 + if n.is_leaf_branch { n.subtree_loot.approx_gold_value() * 3 } else { 0 };
+                        let val_hp = ((mon + ex) * eff_roi_thresh) / 10 + if n.is_leaf_branch { n.subtree_loot.approx_gold_value() * 3 } else { 0 };
                         let is_boss = e.not_bomb || door_tag > 0;
                         if !unlocks_new && !is_boss && dmg > val_hp {
                             continue;
@@ -1404,8 +1566,18 @@ pub fn solve_graph(
                             sc -= 25_000;
                         }
                         if is_pois_m { sc -= 6_000; }
-                        if sc > best_score { best_score = sc; best_act = Some((nid, false)); }
+                        push_cand(nid, false, sc, dmg, mon, ex);
                     }
+                }
+            }
+        }
+
+        // If Monte Carlo NRPA sampling is enabled, sample from top-K legal frontier candidates!
+        if !trapped_main10 && n_top >= 2 {
+            if let Some(ref mut pctx) = policy {
+                if pctx.mc.is_some() {
+                    let (snid, skn) = pctx.sample_frontier(phase, &top_k, n_top);
+                    best_act = Some((snid, skn));
                 }
             }
         }
@@ -1667,7 +1839,7 @@ pub fn solve_graph(
     let sp_m7_avail = ((s.frontier_node[wg.node_sp_mota7 as usize >> 6] >> (wg.node_sp_mota7 as usize & 63)) & 1) != 0;
     let b25_avail = ((s.frontier_node[wg.node_base25_portal as usize >> 6] >> (wg.node_base25_portal as usize & 63)) & 1) != 0;
     if !s.i337 || !sp_b18_avail || !sp_m7_avail || !b25_avail {
-        if record {
+        if record && policy.is_none() {
             let open_cnt: u32 = s.opened_node.iter().map(|w| w.count_ones()).sum();
             let reg_cnt: u32 = s.unlocked_reg.iter().map(|w| w.count_ones()).sum();
             let fr_cnt: u32 = s.frontier_node.iter().map(|w| w.count_ones()).sum();
@@ -1820,7 +1992,7 @@ pub fn solve_graph(
     }
 
     if best_final <= 0 {
-        if record {
+        if record && policy.is_none() {
             let vd0 = s.calc_enemy_dmg(wd, ce, e_vamp);
             let mut rem_en = 0; let mut rem_g = 0; let mut rem_ex = 0;
             let mut rem_list: Vec<String> = Vec::new();

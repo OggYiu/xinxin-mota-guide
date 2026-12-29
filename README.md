@@ -28,8 +28,8 @@
 | 徽章路线 | 官方结局 | 最终体力 HP | 终局属性 | 动作数 / 官方录像 |
 |---|---|---:|---|---|
 | **贤者之证（Sage）** | `贤者之证（最高血量）` | **`38,931,109 HP`** | `LV 72 · ATK 1052(150) · DEF 1465(5) · AGI 20 · $48 · EXP 10` | `10,926` 步 · `6,708` 字符 |
-| **勇者之证（Brave）** | `勇者之证（最高血量）` | **`120,360 HP`** | `LV 78 · ATK 1077(150) · DEF 1156(5) · AGI 15 · $91 · EXP 10` | `12,557` 步 · `data/route_brave.h5route` (`6,912` 字符) |
-| **霸者之证（Tyrant）** | `霸者之证（最高血量）` | **`40,825 HP`** | `LV 78 · ATK 1310(150) · DEF 1021(15) · AGI 15 · $29 · EXP 13` | `12,000` 步 · `data/route_tyrant.h5route` (`6,660` 字符) |
+| **勇者之证（Brave）** | `勇者之证（最高血量）` | **`124,299 HP`** *(Neural+NRPA)* | `LV 81 · ATK 1087(150) · DEF 1161(5) · AGI 15 · $132 · EXP 20` | `11,027` 步 · `data/route_brave.h5route` (`6,580` 字符) |
+| **霸者之证（Tyrant）** | `霸者之证（最高血量）` | **`45,206 HP`** *(Neural+NRPA)* | `LV 79 · ATK 1310(150) · DEF 1028(15) · AGI 15 · $100 · EXP 13` | `10,809` 步 · `data/route_tyrant.h5route` (`6,368` 字符) |
 
 ---
 
@@ -63,10 +63,35 @@ cargo build --release
 ./target/release/xinxin-opt graph-opt brave  --trials 60000 --threads 24 --out ../data/route_brave.json
 ./target/release/xinxin-opt graph-opt tyrant --trials 60000 --threads 24 --out ../data/route_tyrant.json
 
-# 4. 毫秒级 0-HP 实机校验任意路线
+# 4. 24 核神经网络策略 (OpenAI-ES) + 蒙特卡洛 NRPA 联合训练（实测再破纪录！）
+./target/release/xinxin-opt neural-mc brave  --es-gens 80 --nrpa-iters 16 --threads 24 --out ../data/route_brave.json
+./target/release/xinxin-opt neural-mc tyrant --es-gens 80 --nrpa-iters 16 --threads 24 --out ../data/route_tyrant.json
+
+# 5. 毫秒级 0-HP 实机校验任意路线
 ./target/release/xinxin-opt verify ../data/route_optimal.json
 ./target/release/xinxin-opt verify ../data/route_brave.json
 ./target/release/xinxin-opt verify ../data/route_tyrant.json
+```
+
+---
+
+## Next.js 交互式神经网络训练实验室（`nn-trainer/`）
+
+项目内置完整的 **Next.js 16 + Tailwind CSS v4** 神经网络训练平台，实时对接 Rust 24 核引擎（SSE JSONL 流式遥测）：
+
+- **首页仪表盘（`/`）**：实时展示三大徽章 0-HP 成绩单、57 层图压缩与 16 个装备里程碑统计、4 步训练路线图、以及已保存的神经网络权重检查点（`nn-trainer/checkpoints/*.json`）。
+- **分步神经网络训练室（`/train`）**：
+  1. **Step 1 · 网络结构与 16 维特征**：可视化 `NodeMLP (16→24→1)` + `EconMLP (10→16→4)`（共 `677` 可训练权重）及 `milestone_value / milestone_rem_dmg`（自动打通 `#560 铁盾` 等 AND 门装备链）。
+  2. **Step 2 · 24 核 OpenAI-ES 实时进化训练**：实时绘制学习曲线（Champion HP / Gen Best / Mean Win HP）、胜率、吞吐量与 16 维特征权重重要性条形图，并保存 JSON 权重检查点。
+  3. **Step 3 · 24 核蒙特卡洛 NRPA 策略精炼**：加载已训练的神经权重作为先验，运行 Level-2 嵌套策略适应滚动采样突破局部最优。
+  4. **Step 4 · 0-HP 2D 网格具象化与实机验证**：自动将胜出方案还原为约 1.1 万步 2D 路径并即时运行 `xinxin-opt verify`。
+- **57 层依赖树浏览器（`/tree`）**：可筛选查看 16 个装备/关键道具解锁链与全图支配树自动剪枝门。
+
+```bash
+cd nn-trainer
+npm install
+npm run dev
+# 浏览器打开 http://localhost:3000
 ```
 
 ---

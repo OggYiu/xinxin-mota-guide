@@ -3,6 +3,7 @@ mod data;
 mod graph;
 mod graph_opt;
 mod materialize;
+mod neural_mc;
 mod path;
 mod solver;
 mod state;
@@ -19,6 +20,7 @@ use data::{WorldData, SHOP_NAMES};
 use graph::WorldGraph;
 use graph_opt::{solve_graph, GraphGenome};
 use materialize::materialize_graph_plan;
+use neural_mc::{run_neural_mc_optimize, NeuralMcConfig};
 use path::SearchScratch;
 use solver::{solve_combat_emblem, Genome, XorShift64};
 use state::{GameState, DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP};
@@ -465,6 +467,7 @@ fn main() {
         println!("  xinxin-opt dump-tree [--out game_tree.md]");
         println!("  xinxin-opt graph-bench");
         println!("  xinxin-opt graph-opt <brave|tyrant> [--trials N] [--threads T] [--out route.json]");
+        println!("  xinxin-opt neural-mc <brave|tyrant> [--es-gens G] [--nrpa-iters N] [--threads T] [--out route.json]");
         println!("  xinxin-opt optimize <brave|tyrant> [--trials N] [--threads T] [--out route.json]");
         return;
     }
@@ -504,6 +507,45 @@ fn main() {
             }
         }
         "graph-bench" => run_graph_bench(&wd),
+        "tree-json" => {
+            let wg = WorldGraph::compile(&wd);
+            println!("{}", wg.export_tree_json(&wd));
+        }
+        "neural-mc" => {
+            let emblem = match args.get(2).map(|s| s.as_str()) {
+                Some("brave") => PROOF_BRAVE,
+                Some("tyrant") => PROOF_TYRANT,
+                _ => panic!("Specify 'brave' or 'tyrant'"),
+            };
+            let mut cfg = NeuralMcConfig {
+                emblem,
+                es_gens: 70,
+                nrpa_iters: 16,
+                threads: thread::available_parallelism().map(|n| n.get()).unwrap_or(8),
+                sigma: 0.22,
+                lr: 0.045,
+                jsonl: false,
+                load_weights: None,
+                save_weights: None,
+                out_path: None,
+            };
+            let mut k = 3;
+            while k < args.len() {
+                match args[k].as_str() {
+                    "--es-gens" => { cfg.es_gens = args[k + 1].parse().unwrap(); k += 2; }
+                    "--nrpa-iters" => { cfg.nrpa_iters = args[k + 1].parse().unwrap(); k += 2; }
+                    "--threads" => { cfg.threads = args[k + 1].parse().unwrap(); k += 2; }
+                    "--sigma" => { cfg.sigma = args[k + 1].parse().unwrap(); k += 2; }
+                    "--lr" => { cfg.lr = args[k + 1].parse().unwrap(); k += 2; }
+                    "--jsonl" => { cfg.jsonl = true; k += 1; }
+                    "--load-weights" => { cfg.load_weights = Some(args[k + 1].clone()); k += 2; }
+                    "--save-weights" => { cfg.save_weights = Some(args[k + 1].clone()); k += 2; }
+                    "--out" => { cfg.out_path = Some(args[k + 1].clone()); k += 2; }
+                    _ => { k += 1; }
+                }
+            }
+            run_neural_mc_optimize(wd, cfg);
+        }
         "graph-opt" => {
             let emb = match args.get(2).map(|s| s.as_str()).unwrap_or("brave") {
                 "tyrant" | "t" => PROOF_TYRANT,
