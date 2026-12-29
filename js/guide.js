@@ -127,9 +127,14 @@ export class OptimalPathGuide {
     this.actionIdx = 1;     // current atomic action cursor in route actions
     this.synced = true;     // true when engine state matches route[0..actionIdx]
     this.autoPlaying = false;
+    this.stepAnimating = false;
+    this.smoothPlayback = true;
     this.speed = 1;         // 1 | 2 | 5
     this.filterMajorOnly = false;
     this._autoTimer = null;
+    this._stepTimer = null;
+    this._stepTargetEndIdx = null;
+    this._lastShopSig = '';
     this._onUpdate = null;
 
     // Lazy-cached exact snapshots for Phases 0..7 (<0.1ms instant Phase jump!)
@@ -141,8 +146,13 @@ export class OptimalPathGuide {
 
   loadRoute(guideData, routeActions, emblemKey = null) {
     this.autoPlaying = false;
+    this.stepAnimating = false;
     clearTimeout(this._autoTimer);
+    clearTimeout(this._stepTimer);
     this._autoTimer = null;
+    this._stepTimer = null;
+    this._stepTargetEndIdx = null;
+    this._lastShopSig = '';
     this.guide = guideData;
     this.route = routeActions;
     this.emblemKey = emblemKey || guideData?.meta?.emblem || 'sage';
@@ -282,6 +292,7 @@ export class OptimalPathGuide {
   }
 
   executeNextStep() {
+    this.stopStepAnimation();
     if (this.engine.won || this.stepIdx >= this.guide.steps.length) {
       this.stopAutoPlay();
       return false;
@@ -308,6 +319,176 @@ export class OptimalPathGuide {
     return true;
   }
 
+  _runOneAtomicAction() {
+    const e = this.engine;
+    const rawAct = this.route[this.actionIdx];
+    const prevFloor = e.floor;
+    const prevShop = e.activeShop;
+    const prevMoney = e.money;
+    const prevExp = e.exp;
+    const prevHp = e.hp;
+    const prevItemsSum =
+      e.items.yellowKey + e.items.blueKey + e.items.redKey + e.items.greenKey +
+      e.items.keydoor + e.items.knife;
+
+    const prevRecord = e.recordUndo;
+    e.recordUndo = false;
+    let consumed = 0;
+    try {
+      consumed = e.applyRouteAction(this.route, this.actionIdx);
+      if (consumed > 0) {
+        this.actionIdx += consumed;
+        while (this.stepIdx < this.guide.steps.length && this.actionIdx >= this.guide.steps[this.stepIdx].endIdx) {
+          this.stepIdx++;
+        }
+      }
+    } finally {
+      e.recordUndo = prevRecord;
+    }
+    if (consumed <= 0) return { consumed: 0, beat: 'walk' };
+
+    // Classify atomic action for crisp, readable beat pauses (no skipped tiles!)
+    let beat = 'walk';
+    if (rawAct.startsWith('fly:')) {
+      this._lastShopSig = '';
+      beat = 'fly';
+    } else if (e.floor !== prevFloor) {
+      this._lastShopSig = '';
+      const isPortal = e.floor.startsWith('MOTA') || prevFloor.startsWith('MOTA');
+      beat = isPortal ? 'portal' : 'stair';
+    } else if (prevShop && rawAct.startsWith('choices:')) {
+      if (e.activeShop === prevShop) {
+        const sig = `${prevShop}:${rawAct}`;
+        beat = sig === this._lastShopSig ? 'shop_buy_repeat' : 'shop_buy_first';
+        this._lastShopSig = sig;
+      } else {
+        this._lastShopSig = '';
+        beat = 'instant'; // leaving shop
+      }
+    } else if (rawAct.startsWith('turn:') || rawAct.startsWith('shop:')) {
+      beat = 'instant';
+    } else if (rawAct === 'key:49' || rawAct === 'key:50') {
+      this._lastShopSig = '';
+      beat = 'tool';
+    } else {
+      this._lastShopSig = '';
+      const curItemsSum =
+        e.items.yellowKey + e.items.blueKey + e.items.redKey + e.items.greenKey +
+        e.items.keydoor + e.items.knife;
+      if (e.money > prevMoney || e.exp > prevExp) {
+        beat = 'battle';
+      } else if (e.hp > prevHp + 500 || curItemsSum !== prevItemsSum) {
+        beat = 'item';
+      }
+    }
+    return { consumed, beat };
+  }
+
+  _delayForBeat(beat) {
+    const s = this.speed;
+    if (!this.smoothPlayback) {
+      if (beat === 'instant') return 12;
+      return s === 5 ? 16 : s === 2 ? 36 : 75;
+    }
+    switch (beat) {
+      case 'instant': return 16;
+      case 'fly': return s === 5 ? 150 : s === 2 ? 300 : 540;
+      case 'portal': return s === 5 ? 130 : s === 2 ? 250 : 440;
+      case 'stair': return s === 5 ? 70 : s === 2 ? 140 : 260;
+      case 'shop_buy_first': return s === 5 ? 72 : s === 2 ? 150 : 270;
+      case 'shop_buy_repeat': return s === 5 ? 20 : s === 2 ? 48 : 95;
+      case 'tool': return s === 5 ? 55 : s === 2 ? 115 : 210;
+      case 'battle': return s === 5 ? 28 : s === 2 ? 68 : 135;
+      case 'item': return s === 5 ? 24 : s === 2 ? 56 : 110;
+      default: return s === 5 ? 20 : s === 2 ? 48 : 95;
+    }
+  }
+
+  getWalkDurationMs() {
+    return this.speed === 5 ? 20 : this.speed === 2 ? 46 : 88;
+  }
+
+  /**
+   * Smoothly walk tile-by-tile through the current macro-step (for Space / "下一步" button).
+   * Pressing again while animating fast-finishes the remainder of that step immediately!
+   */
+  animateNextStep() {
+    if (this.autoPlaying) this.stopAutoPlay();
+    if (!this.smoothPlayback) return this.executeNextStep();
+
+    // Second tap while already animating -> cleanly fast-finish the active macro-step
+    if (this.stepAnimating && this._stepTargetEndIdx !== null) {
+      clearTimeout(this._stepTimer);
+      this._stepTimer = null;
+      const targetEnd = this._stepTargetEndIdx;
+      this.stepAnimating = false;
+      this._stepTargetEndIdx = null;
+      const prevRecord = this.engine.recordUndo;
+      this.engine.recordUndo = false;
+      try {
+        while (this.actionIdx < targetEnd && this.actionIdx < this.route.length && !this.engine.won) {
+          const consumed = this.engine.applyRouteAction(this.route, this.actionIdx);
+          if (consumed <= 0) break;
+          this.actionIdx += consumed;
+          while (this.stepIdx < this.guide.steps.length && this.actionIdx >= this.guide.steps[this.stepIdx].endIdx) {
+            this.stepIdx++;
+          }
+        }
+      } finally {
+        this.engine.recordUndo = prevRecord;
+      }
+      this._targetCacheKey = '';
+      this.notify();
+      return true;
+    }
+
+    if (this.engine.won || this.stepIdx >= this.guide.steps.length) return false;
+    if (!this.synced) {
+      this.jumpToStep(this.stepIdx);
+    }
+
+    const step = this.guide.steps[this.stepIdx];
+    this.engine.pushUndo();
+    this.stepAnimating = true;
+    this._stepTargetEndIdx = step.endIdx;
+    this._lastShopSig = '';
+    this._stepTick();
+    return true;
+  }
+
+  _stepTick() {
+    if (!this.stepAnimating) return;
+    const targetEnd = this._stepTargetEndIdx;
+    if (this.engine.won || targetEnd === null || this.actionIdx >= targetEnd || this.actionIdx >= this.route.length) {
+      this.stepAnimating = false;
+      this._stepTargetEndIdx = null;
+      this._targetCacheKey = '';
+      this.notify();
+      return;
+    }
+
+    const { consumed, beat } = this._runOneAtomicAction();
+    this._targetCacheKey = '';
+    this.notify();
+
+    if (consumed <= 0 || this.engine.won || this.actionIdx >= targetEnd || this.actionIdx >= this.route.length) {
+      this.stepAnimating = false;
+      this._stepTargetEndIdx = null;
+      this.notify();
+      return;
+    }
+
+    const delayMs = this._delayForBeat(beat);
+    this._stepTimer = setTimeout(() => this._stepTick(), delayMs);
+  }
+
+  stopStepAnimation() {
+    this.stepAnimating = false;
+    this._stepTargetEndIdx = null;
+    clearTimeout(this._stepTimer);
+    this._stepTimer = null;
+  }
+
   _autoTick() {
     if (!this.autoPlaying) return;
     if (this.engine.won || this.actionIdx >= this.route.length) {
@@ -321,42 +502,27 @@ export class OptimalPathGuide {
       this.autoPlaying = true;
     }
 
-    // Exact 1x / 2x / 5x proportional speeds: 10 / 20 / 50 actions per second
-    const batch = this.speed === 5 ? 2 : 1;
-    const prevRecord = this.engine.recordUndo;
-    this.engine.recordUndo = false;
-    try {
-      let count = 0;
-      while (count < batch && this.actionIdx < this.route.length && !this.engine.won) {
-        const consumed = this.engine.applyRouteAction(this.route, this.actionIdx);
-        if (consumed <= 0) break;
-        this.actionIdx += consumed;
-        count++;
-        while (this.stepIdx < this.guide.steps.length && this.actionIdx >= this.guide.steps[this.stepIdx].endIdx) {
-          this.stepIdx++;
-        }
-      }
-    } finally {
-      this.engine.recordUndo = prevRecord;
-    }
-
+    // Strictly 1 atomic action per tick (even at 5x) so hero NEVER skips tiles!
+    const { consumed, beat } = this._runOneAtomicAction();
     this._targetCacheKey = '';
     this.notify();
 
-    if (this.engine.won || this.actionIdx >= this.route.length) {
+    if (consumed <= 0 || this.engine.won || this.actionIdx >= this.route.length) {
       this.stopAutoPlay();
       this.notify();
       return;
     }
 
-    const delayMs = this.speed === 5 ? 40 : this.speed === 2 ? 50 : 100;
+    const delayMs = this._delayForBeat(beat);
     this._autoTimer = setTimeout(() => this._autoTick(), delayMs);
   }
 
   startAutoPlay(speed = this.speed) {
+    this.stopStepAnimation();
     this.speed = speed;
     if (this.engine.won) return;
     this.autoPlaying = true;
+    this._lastShopSig = '';
     clearTimeout(this._autoTimer);
     this._autoTick();
     this.notify();
@@ -366,6 +532,7 @@ export class OptimalPathGuide {
     this.autoPlaying = false;
     clearTimeout(this._autoTimer);
     this._autoTimer = null;
+    this.stopStepAnimation();
     this.notify();
   }
 
@@ -375,6 +542,7 @@ export class OptimalPathGuide {
   }
 
   onManualAction() {
+    this.stopStepAnimation();
     this.synced = false;
     this._targetCacheKey = '';
     const st = this.currentStep;

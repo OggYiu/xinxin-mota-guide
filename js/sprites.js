@@ -1,7 +1,99 @@
-// Procedural 48x48 Canvas Sprite & Tile Atlas for 新新魔塔 Ver 1.1
-// Original hand-crafted vector/pixel art for all 116 map blocks, Hero (4 dirs), and 3x3 Giant Bosses.
+// Original Pixel-Art Sprite Sheet Loader + Procedural 48x48 Canvas Fallback for 新新魔塔 Ver 1.1
+// Loads authentic h5mota PNG sheets from assets/materials/ & assets/images/ with crisp nearest-neighbor scaling,
+// 2-frame / 4-frame idle & walk animations, emblem hero costumes (hero/hero1/hero2/hero3), and 3x3 animated bosses.
 
 export const TILE_SIZE = 48;
+
+// Exact sprite row indices from original 新新魔塔 Ver 1.1 project/icons.js
+const ORIGINAL_ICONS = {
+  hero: { down: 0, left: 1, right: 2, up: 3 },
+  terrains: {
+    ground: 0, grass: 1, grass2: 2, yellowWall: 3, whiteWall: 4, blueWall: 5,
+    snowGround: 6, ground2: 7, ground3: 8, ground4: 9, sand: 10, ground5: 11,
+    yellowWall2: 12, whiteWall2: 13, blueWall2: 14, blockWall: 15, grayWall: 16,
+    white: 17, ground6: 18, soil: 19, star: 20, lava: 21, ice: 22,
+    downFloor: 23, upFloor: 24, yellowDoor: 25, blueDoor: 26, redDoor: 27,
+    greenDoor: 28, specialDoor: 29, steelDoor: 30,
+    'blueShop-left': 31, 'blueShop-right': 32, 'pinkShop-left': 33, 'pinkShop-right': 34,
+    arrowUp: 35, arrowDown: 36, arrowLeft: 37, arrowRight: 38,
+    light: 39, darkLight: 40, ski: 41, flower: 42, box: 43, boxed: 44,
+    walldoor: 7, walldoor3: 6, black: 1,
+  },
+  animates: {
+    star: 0, lava: 1, waterWall: 2, yellowDoor: 3, blueDoor: 4, redDoor: 5,
+    greenDoor: 6, specialDoor: 7, blueWallDoor: 8, yellowWallDoor: 9, whiteWallDoor: 10,
+    steelDoor: 11, lavaDoor: 12, grayLavaDoor: 13, starDoor: 14,
+    mockBlueWallDoor: 15, mockYellowWallDoor: 16, mockWhiteWallDoor: 17, iceYellowWallDoor: 18,
+    starPortal: 19, exclamation: 20, portal: 21, switch: 22,
+    lavaNet: 23, poisonNet: 24, weakNet: 25, curseNet: 26,
+    downPortal: 27, leftPortal: 28, rightPortal: 29, upPortal: 30, water: 31,
+    walldoor1: 10, walldoor2: 9,
+  },
+  npcs: {
+    man: 0, woman: 1, thief: 2, fairy: 3, magician: 4, womanMagician: 5,
+    oldMan: 6, realPrincess: 7, wood: 8, pinkShop: 9, blueShop: 10, princess: 11,
+    N300: 12, N301: 13, N302: 14, N303: 15, N304: 16, N305: 17, N306: 18, N307: 19,
+    N308: 20, N309: 21, N310: 22, N311: 23, N312: 24, N313: 25, N314: 26, N315: 27,
+    N316: 28, N317: 29, N318: 30, N319: 31, N332: 32, N333: 33, N334: 34, N335: 35,
+    N353: 36, N354: 37,
+  },
+  items: {
+    yellowKey: 0, blueKey: 1, redKey: 2, greenKey: 3, steelKey: 4, magicKey: 5,
+    bigKey: 6, keydoor: 7, earthquake: 8, book1: 9, magic_amulet: 10, coin: 11,
+    fly1: 12, centerFly: 13, downFly: 14, upFly: 15,
+    redGem: 16, blueGem: 17, greenGem: 18, yellowGem: 19,
+    redPotion: 20, bluePotion: 21, greenPotion: 22, yellowPotion: 23,
+    poisonWine: 24, weakWine: 25, I341: 26, curseWine: 27, superWine: 28, superPotion: 29,
+    proof_brave: 30, proof_sage: 31, I343: 32, I344: 33, proof_tyrant: 34, Lvupfly: 35,
+    lvBoost: 36, I345: 37, agi_fly: 38, I346: 39, cross: 40, snow: 41, knife: 42,
+    bomb: 43, icePickaxe: 44, pickaxe: 45, moneyPocket: 46, shoes: 47, hammer: 48,
+    I347: 49, sword1: 50, sword2: 51, sword3: 52, sword4: 53, sword5: 54,
+    shield1: 55, shield2: 56, shield3: 57, shield4: 58, shield5: 59,
+    sword0: 60, shield0: 61, book: 62, fly: 63, I337: 64,
+  },
+  enemys: {
+    greenSlime: 0, redSlime: 1, blackSlime: 2, slimelord: 3,
+    bat: 4, bigBat: 5, redBat: 6, vampire: 7,
+    skeleton: 8, skeletonSoilder: 9, skeletonCaptain: 10, ghostSkeleton: 11,
+    zombie: 12, zombieKnight: 13, rock: 14, slimeMan: 15,
+    bluePriest: 16, redPriest: 17, brownWizard: 18, redWizard: 19,
+    yellowGuard: 20, blueGuard: 21, redGuard: 22, swordsman: 23,
+    soldier: 24, yellowKnight: 25, redKnight: 26, darkKnight: 27,
+    blackKing: 28, yellowKing: 29, greenKing: 30, blueKnight: 31,
+    goldSlime: 32, poisonSkeleton: 33, poisonBat: 34, steelRock: 35,
+    skeletonPriest: 36, skeletonKing: 37, skeletonWizard: 38, redSkeletonCaption: 39,
+    badHero: 40, demon: 41, demonPriest: 42, goldHornSlime: 43,
+    redKing: 44, whiteKing: 45, blackMagician: 46, silverSlime: 47,
+    swordEmperor: 48, whiteHornSlime: 49, badPrincess: 50, badFairy: 51,
+    grayPriest: 52, redSwordsman: 53, whiteGhost: 54, poisonZombie: 55,
+    magicDragon: 56, octopus: 57, darkFairy: 58, greenKnight: 59,
+    E336: 60, vamp: 61,
+  },
+  bigBoss: {
+    magicDragon: 0,
+    octopus: 1,
+    E336: 3,
+  },
+};
+
+// animates.png rows that genuinely loop 4 frames (doors stay static at frame 0 closed!)
+const LOOPING_ANIMATES = new Set([
+  'star', 'lava', 'waterWall', 'starPortal', 'portal', 'lavaNet',
+  'poisonNet', 'weakNet', 'curseNet', 'leftPortal', 'rightPortal', 'upPortal', 'water',
+]);
+
+const ASSET_MANIFEST = {
+  terrains: 'assets/materials/terrains.png',
+  animates: 'assets/materials/animates.png',
+  npcs: 'assets/materials/npcs.png',
+  items: 'assets/materials/items.png',
+  enemys: 'assets/materials/enemys.png',
+  dragon: 'assets/images/dragon.png',
+  hero: 'assets/images/hero.png',
+  hero_brave: 'assets/images/hero1.png',
+  hero_sage: 'assets/images/hero2.png',
+  hero_tyrant: 'assets/images/hero3.png',
+};
 
 function makeCanvas(w = TILE_SIZE, h = TILE_SIZE) {
   const c = document.createElement('canvas');
@@ -20,29 +112,108 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load ${src}`));
+    img.src = src;
+  });
+}
+
 export class SpriteAtlas {
   constructor() {
     this.cache = new Map();
     this.floorSheetCache = new Map();
     this.bigBossCache = new Map();
     this.heroCache = new Map();
+
+    this.useOriginal = true;
+    this.sheets = {};
+    this.assetsReady = false;
+  }
+
+  clearCaches() {
+    this.cache.clear();
+    this.floorSheetCache.clear();
+    this.bigBossCache.clear();
+    this.heroCache.clear();
+  }
+
+  setUseOriginal(enabled) {
+    const next = Boolean(enabled);
+    if (this.useOriginal !== next) {
+      this.useOriginal = next;
+      this.clearCaches();
+    }
+  }
+
+  async loadOriginalAssets() {
+    const entries = Object.entries(ASSET_MANIFEST);
+    const results = await Promise.allSettled(
+      entries.map(([key, url]) => loadImage(url).then((img) => [key, img]))
+    );
+    let loaded = 0;
+    const failed = [];
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (r.status === 'fulfilled') {
+        const [key, img] = r.value;
+        this.sheets[key] = img;
+        loaded += 1;
+      } else {
+        failed.push(entries[i][1]);
+      }
+    }
+    this.assetsReady = loaded > 0;
+    this.clearCaches();
+    return { loaded, total: entries.length, failed };
+  }
+
+  isAnimatedBlock(blockInfo) {
+    if (!blockInfo) return false;
+    const { cls, id } = blockInfo;
+    if (cls === 'enemys' || cls === 'npcs') return true;
+    if (id === 'flower' || id === 'downPortal') return true;
+    if (cls === 'animates' && LOOPING_ANIMATES.has(id)) return true;
+    return false;
+  }
+
+  _sliceSheet(img, sx, sy, sw, sh, dw = TILE_SIZE, dh = TILE_SIZE) {
+    const c = makeCanvas(dw, dh);
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+    return c;
   }
 
   /**
    * Pre-baked 624x624 full 13x13 floor canvas per zone (1 drawImage instead of 169!).
    */
   getFloorSheet(zone) {
-    if (this.floorSheetCache.has(zone)) return this.floorSheetCache.get(zone);
+    const cacheKey = `${this.useOriginal && this.sheets.terrains ? 'orig' : 'proc'}:${zone}`;
+    if (this.floorSheetCache.has(cacheKey)) return this.floorSheetCache.get(cacheKey);
     const c = makeCanvas(TILE_SIZE * 13, TILE_SIZE * 13);
     const ctx = c.getContext('2d');
-    const t0 = this.getFloorTile(zone, 0);
-    const t1 = this.getFloorTile(zone, 1);
-    for (let y = 0; y < 13; y++) {
-      for (let x = 0; x < 13; x++) {
-        ctx.drawImage((x + y) & 1 ? t1 : t0, x * TILE_SIZE, y * TILE_SIZE);
+    ctx.imageSmoothingEnabled = false;
+    if (this.useOriginal && this.sheets.terrains) {
+      const gTile = this._sliceSheet(this.sheets.terrains, 0, 0, 32, 32, TILE_SIZE, TILE_SIZE);
+      for (let y = 0; y < 13; y++) {
+        for (let x = 0; x < 13; x++) {
+          ctx.drawImage(gTile, x * TILE_SIZE, y * TILE_SIZE);
+        }
+      }
+    } else {
+      const t0 = this.getFloorTile(zone, 0);
+      const t1 = this.getFloorTile(zone, 1);
+      for (let y = 0; y < 13; y++) {
+        for (let x = 0; x < 13; x++) {
+          ctx.drawImage((x + y) & 1 ? t1 : t0, x * TILE_SIZE, y * TILE_SIZE);
+        }
       }
     }
-    this.floorSheetCache.set(zone, c);
+    this.floorSheetCache.set(cacheKey, c);
     return c;
   }
 
@@ -78,8 +249,23 @@ export class SpriteAtlas {
     return c;
   }
 
-  getHero(dir = 'down') {
-    if (this.heroCache.has(dir)) return this.heroCache.get(dir);
+  getHero(dir = 'down', frame = 0, proofType = null) {
+    if (this.useOriginal) {
+      const sheetKey = proofType ? `hero_${proofType}` : 'hero';
+      const img = this.sheets[sheetKey] || this.sheets.hero;
+      if (img) {
+        const f = ((frame % 4) + 4) % 4;
+        const row = ORIGINAL_ICONS.hero[dir] ?? 0;
+        const key = `orig:${sheetKey}:${dir}:${f}`;
+        if (this.heroCache.has(key)) return this.heroCache.get(key);
+        const c = this._sliceSheet(img, f * 32, row * 32, 32, 32, TILE_SIZE, TILE_SIZE);
+        this.heroCache.set(key, c);
+        return c;
+      }
+    }
+
+    const pKey = `proc:${dir}`;
+    if (this.heroCache.has(pKey)) return this.heroCache.get(pKey);
     const c = makeCanvas();
     const ctx = c.getContext('2d');
 
@@ -182,12 +368,25 @@ export class SpriteAtlas {
       ctx.stroke();
     }
 
-    this.heroCache.set(dir, c);
+    this.heroCache.set(pKey, c);
     return c;
   }
 
-  getBigBoss(eid) {
-    if (this.bigBossCache.has(eid)) return this.bigBossCache.get(eid);
+  getBigBoss(eid, frame = 0) {
+    if (this.useOriginal && this.sheets.dragon) {
+      const row = ORIGINAL_ICONS.bigBoss[eid];
+      if (row !== undefined) {
+        const f = ((frame % 4) + 4) % 4;
+        const key = `orig:${eid}:${f}`;
+        if (this.bigBossCache.has(key)) return this.bigBossCache.get(key);
+        const c = this._sliceSheet(this.sheets.dragon, f * 96, row * 96, 96, 96, TILE_SIZE * 3, TILE_SIZE * 3);
+        this.bigBossCache.set(key, c);
+        return c;
+      }
+    }
+
+    const pKey = `proc:${eid}`;
+    if (this.bigBossCache.has(pKey)) return this.bigBossCache.get(pKey);
     const c = makeCanvas(144, 144);
     const ctx = c.getContext('2d');
 
@@ -290,17 +489,81 @@ export class SpriteAtlas {
       ctx.fill();
     }
 
-    this.bigBossCache.set(eid, c);
+    this.bigBossCache.set(pKey, c);
     return c;
   }
 
-  getBlock(blockNum, blockInfo, enemyData) {
-    const key = `b:${blockNum}`;
+  _getPortalIndicator(bid, frame) {
+    const f = ((frame % 4) + 4) % 4;
+    const key = `portal_ind:${bid}:${f}`;
     if (this.cache.has(key)) return this.cache.get(key);
     const c = makeCanvas();
     const ctx = c.getContext('2d');
+    const isFlower = bid === 'flower';
+    const pulse = [0, 1.5, 2.5, 1.5][f];
+    const g = ctx.createRadialGradient(24, 24, 3, 24, 24, 18 + pulse);
+    if (isFlower) {
+      g.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+      g.addColorStop(0.55, 'rgba(192, 132, 252, 0.42)');
+      g.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(125, 211, 252, 0.65)');
+      g.addColorStop(0.55, 'rgba(56, 189, 248, 0.35)');
+      g.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(24, 24, 19 + pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = isFlower ? 'rgba(245, 208, 254, 0.85)' : 'rgba(186, 230, 253, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(24, 24, 12 + pulse * 0.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = isFlower ? '#fef08a' : '#e0f2fe';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isFlower ? '传' : '出', 24, 24.5);
+
+    this.cache.set(key, c);
+    return c;
+  }
+
+  getBlock(blockNum, blockInfo, enemyData, frame = 0) {
     const bid = blockInfo.id;
     const cls = blockInfo.cls;
+
+    // Original flower (terrains[42]) and downPortal (animates[27]) are blank transparent floor tiles;
+    // render a subtle glowing portal ring so hidden entrances/exits stay readable!
+    if (this.useOriginal && (bid === 'flower' || bid === 'downPortal')) {
+      return this._getPortalIndicator(bid, frame);
+    }
+
+    if (this.useOriginal) {
+      const sheet = this.sheets[cls];
+      const row = ORIGINAL_ICONS[cls]?.[bid];
+      if (sheet && row !== undefined) {
+        let srcFrame = 0;
+        if (cls === 'npcs' || cls === 'enemys') {
+          srcFrame = ((frame % 2) + 2) % 2;
+        } else if (cls === 'animates' && LOOPING_ANIMATES.has(bid)) {
+          srcFrame = ((frame % 4) + 4) % 4;
+        }
+        const oKey = `orig:${cls}:${bid}:${srcFrame}`;
+        if (this.cache.has(oKey)) return this.cache.get(oKey);
+        const c = this._sliceSheet(sheet, srcFrame * 32, row * 32, 32, 32, TILE_SIZE, TILE_SIZE);
+        this.cache.set(oKey, c);
+        return c;
+      }
+    }
+
+    const key = `proc:${blockNum}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+    const c = makeCanvas();
+    const ctx = c.getContext('2d');
 
     if (cls === 'terrains' || cls === 'animates') {
       this._drawTerrainOrDoor(ctx, bid);

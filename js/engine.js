@@ -463,7 +463,12 @@ export class MagicTowerEngine {
     if (action === 'get') {
       if (dtype === 'poison' && !this.poison && !this.weak) {
         this.poison = true;
-        this._emit('debuff', '中毒了！每走一步扣除 5 体力（同时可免疫衰弱）');
+        this._emit('debuff', '中毒了！每走一步扣除 5 体力（同时可免疫衰弱）', {
+          debuff: 'poison',
+          title: '☠️ 中毒！',
+          summary: '-5 HP/步',
+          deltas: { poison: 1 },
+        });
       } else if (dtype === 'weak' && !this.weak && !this.poison) {
         this.weak = true;
         this.weakAtk = jsRound(this.atk / 2.0);
@@ -472,21 +477,39 @@ export class MagicTowerEngine {
         this.atk -= this.weakAtk;
         this.def -= this.weakDef;
         this.agi -= this.weakAgi;
-        this._emit('debuff', '衰弱了！攻击、防御与敏捷暂时减半');
+        this._emit('debuff', `衰弱了！攻 -${this.weakAtk} / 防 -${this.weakDef} / 敏 -${this.weakAgi}`, {
+          debuff: 'weak',
+          title: '💫 衰弱！',
+          summary: `攻-${this.weakAtk} 防-${this.weakDef} 敏-${this.weakAgi}`,
+          deltas: { atk: -this.weakAtk, def: -this.weakDef, agi: -this.weakAgi, weak: 1 },
+        });
       }
     } else if (action === 'remove') {
       if (dtype === 'poison' && this.poison) {
         this.poison = false;
-        this._emit('cure', '解除了中毒状态！');
+        this._emit('cure', '解除了中毒状态！', {
+          debuff: 'poison',
+          title: '💚 解除中毒',
+          summary: '不再扣血',
+          deltas: { poison: -1 },
+        });
       } else if (dtype === 'weak' && this.weak) {
+        const wa = this.weakAtk;
+        const wd = this.weakDef;
+        const wag = this.weakAgi;
         this.weak = false;
-        this.atk += this.weakAtk;
-        this.def += this.weakDef;
-        this.agi += this.weakAgi;
+        this.atk += wa;
+        this.def += wd;
+        this.agi += wag;
         this.weakAtk = 0;
         this.weakDef = 0;
         this.weakAgi = 0;
-        this._emit('cure', '解除了衰弱状态，属性已恢复！');
+        this._emit('cure', `解除了衰弱状态！（攻 +${wa} / 防 +${wd} / 敏 +${wag}）`, {
+          debuff: 'weak',
+          title: '✨ 解除衰弱',
+          summary: `攻+${wa} 防+${wd} 敏+${wag}`,
+          deltas: { atk: wa, def: wd, agi: wag, weak: -1 },
+        });
       }
     }
   }
@@ -569,6 +592,8 @@ export class MagicTowerEngine {
       return false;
     }
     this.pushUndo();
+    const fromFloor = this.floor;
+    const fromTitle = this.data.floors[fromFloor]?.title || fromFloor;
     const fl = this.data.floors[toFid];
     let tx, ty;
     if (fl.flyPoint) {
@@ -588,7 +613,13 @@ export class MagicTowerEngine {
     this.activeDialog = null;
     this.mapVersion += 1;
     this.route.push(`fly:${toFid}`);
-    this._emit('fly', `传送至 ${fl.title}`);
+    this._emit('fly', `使用【黄金色羽根】传送：${fromTitle} → ${fl.title}`, {
+      cause: 'fly',
+      fromFloor,
+      toFloor: toFid,
+      fromTitle,
+      toTitle: fl.title,
+    });
     return true;
   }
 
@@ -646,91 +677,144 @@ export class MagicTowerEngine {
     }
     this.activeShop = shopId;
     this.route.push(`shop:${shopId}`);
+    this._emit('shop_open', `开启快捷商店：${SHOP_META[shopId].name}`, {
+      shopId,
+      shopName: SHOP_META[shopId].name,
+    });
     return true;
   }
 
   chooseShopOption(ch) {
     const sid = this.activeShop;
     if (!sid) return false;
-    const leave = SHOP_META[sid].leaveChoice;
+    const meta = SHOP_META[sid];
+    const leave = meta.leaveChoice;
     if (ch === leave) {
       this.activeShop = null;
       this.route.push(`choices:${ch}`);
+      this._emit('shop_close', `离开 ${meta.name}`, { shopId: sid, shopName: meta.name });
       return true;
     }
     this.pushUndo();
     let msg = '';
+    let label = '';
+    let costText = '';
+    let gainText = '';
+    const deltas = {};
     if (sid === 'moneyShop3F') {
       const cost = 20 + this.shop3fTimes;
       if (this.money < cost) { this.undoStack.pop(); this._emit('warn', '金币不足'); return false; }
       this.money -= cost;
       this.shop3fTimes += 1;
-      if (ch === 0) { this.hp += 500; msg = `3F商店：体力 +500 (-$${cost})`; }
-      else if (ch === 1) { this.atk += 3; msg = `3F商店：攻击 +3 (-$${cost})`; }
-      else if (ch === 2) { this.def += 3; msg = `3F商店：防御 +3 (-$${cost})`; }
+      deltas.money = -cost;
+      costText = `-$${cost} 金币`;
+      if (ch === 0) { this.hp += 500; deltas.hp = 500; label = '体力 +500'; gainText = '+500 HP'; msg = `3F商店：体力 +500 (-$${cost})`; }
+      else if (ch === 1) { this.atk += 3; deltas.atk = 3; label = '攻击 +3'; gainText = '+3 攻击'; msg = `3F商店：攻击 +3 (-$${cost})`; }
+      else if (ch === 2) { this.def += 3; deltas.def = 3; label = '防御 +3'; gainText = '+3 防御'; msg = `3F商店：防御 +3 (-$${cost})`; }
     } else if (sid === 'moneyShopB5F') {
       const cost = 50 + 2 * this.shopB5fTimes;
       if (this.money < cost) { this.undoStack.pop(); this._emit('warn', '金币不足'); return false; }
       this.money -= cost;
       this.shopB5fTimes += 1;
-      if (ch === 0) { this.hp += 800; msg = `B5F商店：体力 +800 (-$${cost})`; }
-      else if (ch === 1) { this.atk += 6; msg = `B5F商店：攻击 +6 (-$${cost})`; }
-      else if (ch === 2) { this.def += 6; msg = `B5F商店：防御 +6 (-$${cost})`; }
+      deltas.money = -cost;
+      costText = `-$${cost} 金币`;
+      if (ch === 0) { this.hp += 800; deltas.hp = 800; label = '体力 +800'; gainText = '+800 HP'; msg = `B5F商店：体力 +800 (-$${cost})`; }
+      else if (ch === 1) { this.atk += 6; deltas.atk = 6; label = '攻击 +6'; gainText = '+6 攻击'; msg = `B5F商店：攻击 +6 (-$${cost})`; }
+      else if (ch === 2) { this.def += 6; deltas.def = 6; label = '防御 +6'; gainText = '+6 防御'; msg = `B5F商店：防御 +6 (-$${cost})`; }
     } else if (sid === 'expShop7F') {
       if (ch === 0) {
         if (this.exp < 70) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 70; this.lv += 1; this.hp += 250; this.atk += 3; this.def += 3;
-        msg = '7F经验店：等级 +1 (+250血/+3攻/+3防)';
+        deltas.exp = -70; deltas.lv = 1; deltas.hp = 250; deltas.atk = 3; deltas.def = 3;
+        label = '升级 +1'; costText = '-70 EXP'; gainText = '+1 LV · +250 HP · +3 攻 · +3 防';
+        msg = '7F经验店：等级 +1 (+250血/+3攻/+3防, -70 EXP)';
       } else if (ch === 1) {
         if (this.exp < 20) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 20; this.atk += 1;
-        msg = '7F经验店：攻击 +1';
+        deltas.exp = -20; deltas.atk = 1;
+        label = '攻击 +1'; costText = '-20 EXP'; gainText = '+1 攻击';
+        msg = '7F经验店：攻击 +1 (-20 EXP)';
       } else if (ch === 2) {
         if (this.exp < 20) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 20; this.def += 2;
-        msg = '7F经验店：防御 +2';
+        deltas.exp = -20; deltas.def = 2;
+        label = '防御 +2'; costText = '-20 EXP'; gainText = '+2 防御';
+        msg = '7F经验店：防御 +2 (-20 EXP)';
       }
     } else if (sid === 'expShopB7F') {
       if (ch === 0) {
         if (this.exp < 190) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 190; this.lv += 3; this.hp += 600; this.atk += 10; this.def += 10;
-        msg = 'B7F经验店：等级 +3 (+600血/+10攻/+10防)';
+        deltas.exp = -190; deltas.lv = 3; deltas.hp = 600; deltas.atk = 10; deltas.def = 10;
+        label = '升级 +3'; costText = '-190 EXP'; gainText = '+3 LV · +600 HP · +10 攻 · +10 防';
+        msg = 'B7F经验店：等级 +3 (+600血/+10攻/+10防, -190 EXP)';
       } else if (ch === 1) {
         if (this.exp < 50) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 50; this.atk += 3;
-        msg = 'B7F经验店：攻击 +3';
+        deltas.exp = -50; deltas.atk = 3;
+        label = '攻击 +3'; costText = '-50 EXP'; gainText = '+3 攻击';
+        msg = 'B7F经验店：攻击 +3 (-50 EXP)';
       } else if (ch === 2) {
         if (this.exp < 50) { this.undoStack.pop(); this._emit('warn', '经验不足'); return false; }
         this.exp -= 50; this.def += 5;
-        msg = 'B7F经验店：防御 +5';
+        deltas.exp = -50; deltas.def = 5;
+        label = '防御 +5'; costText = '-50 EXP'; gainText = '+5 防御';
+        msg = 'B7F经验店：防御 +5 (-50 EXP)';
       }
     } else if (sid === 'keyShop') {
       if (ch === 0) {
         if (this.money < 20) { this.undoStack.pop(); this._emit('warn', '金币不足'); return false; }
-        this.money -= 20; this.items.yellowKey += 1; msg = '购买黄钥匙 +1 (-$20)';
+        this.money -= 20; this.items.yellowKey += 1;
+        deltas.money = -20; deltas.yellowKey = 1;
+        label = '买黄钥匙'; costText = '-$20 金币'; gainText = '+1 黄钥匙';
+        msg = '盗贼钥匙店：购买黄钥匙 +1 (-$20)';
       } else if (ch === 1) {
         if (this.money < 80) { this.undoStack.pop(); this._emit('warn', '金币不足'); return false; }
-        this.money -= 80; this.items.blueKey += 1; msg = '购买蓝钥匙 +1 (-$80)';
+        this.money -= 80; this.items.blueKey += 1;
+        deltas.money = -80; deltas.blueKey = 1;
+        label = '买蓝钥匙'; costText = '-$80 金币'; gainText = '+1 蓝钥匙';
+        msg = '盗贼钥匙店：购买蓝钥匙 +1 (-$80)';
       }
     } else if (sid === 'keyAcquirer') {
       if (ch === 0) {
         if (this.items.yellowKey < 1) { this.undoStack.pop(); this._emit('warn', '没有黄钥匙'); return false; }
-        this.items.yellowKey -= 1; this.money += 10; msg = '出售黄钥匙 (+$10)';
+        this.items.yellowKey -= 1; this.money += 10;
+        deltas.yellowKey = -1; deltas.money = 10;
+        label = '卖黄钥匙'; costText = '-1 黄钥匙'; gainText = '+$10 金币';
+        msg = '钥匙收购商：出售黄钥匙 (+$10)';
       } else if (ch === 1) {
         if (this.items.blueKey < 1) { this.undoStack.pop(); this._emit('warn', '没有蓝钥匙'); return false; }
-        this.items.blueKey -= 1; this.money += 40; msg = '出售蓝钥匙 (+$40)';
+        this.items.blueKey -= 1; this.money += 40;
+        deltas.blueKey = -1; deltas.money = 40;
+        label = '卖蓝钥匙'; costText = '-1 蓝钥匙'; gainText = '+$40 金币';
+        msg = '钥匙收购商：出售蓝钥匙 (+$40)';
       } else if (ch === 2) {
         if (this.items.redKey < 1) { this.undoStack.pop(); this._emit('warn', '没有红钥匙'); return false; }
-        this.items.redKey -= 1; this.money += 500; msg = '出售红钥匙 (+$500)';
+        this.items.redKey -= 1; this.money += 500;
+        deltas.redKey = -1; deltas.money = 500;
+        label = '卖红钥匙'; costText = '-1 红钥匙'; gainText = '+$500 金币';
+        msg = '钥匙收购商：出售红钥匙 (+$500)';
       }
     } else if (sid === 'doorShop') {
       if (ch === 0) {
         if (this.money < 150) { this.undoStack.pop(); this._emit('warn', '金币不足'); return false; }
-        this.money -= 150; this.items.keydoor += 1; msg = '购买随意门 +1 (-$150)';
+        this.money -= 150; this.items.keydoor += 1;
+        deltas.money = -150; deltas.keydoor = 1;
+        label = '买随意门'; costText = '-$150 金币'; gainText = '+1 随意门';
+        msg = 'B14F随意门商店：购买随意门 +1 (-$150)';
       }
     }
     this.route.push(`choices:${ch}`);
-    this._emit('shop', msg);
+    this._emit('shop', msg, {
+      shopId: sid,
+      shopName: meta.name,
+      npcName: meta.npc,
+      choiceIdx: ch,
+      label,
+      costText,
+      gainText,
+      deltas,
+    });
     return true;
   }
 
@@ -774,7 +858,14 @@ export class MagicTowerEngine {
     this.items.keydoor -= 1;
     this.setBlock(this.floor, nx, ny, 16); // yellowDoor
     this.route.push('key:49');
-    this._emit('tool', `使用随意门 → (${nx},${ny}) 变为黄门！（剩余 ${this.items.keydoor}）`, { x: nx, y: ny });
+    this._emit('tool', `使用随意门 → (${nx},${ny}) 变为黄门！（剩余 ${this.items.keydoor}）`, {
+      tool: 'keydoor',
+      title: '使用【随意门】',
+      summary: `→ 黄门 (-1 随意门)`,
+      deltas: { keydoor: -1 },
+      x: nx,
+      y: ny,
+    });
     return true;
   }
 
@@ -794,6 +885,7 @@ export class MagicTowerEngine {
     const b = this.getBlock(this.floor, nx, ny);
     const info = this.getBlockInfo(b);
     const bid = info.id;
+    const targetName = bid === 'princess' ? '公主' : (this.data.enemies[bid]?.name || bid);
     if (bid !== 'princess') {
       if (info.cls !== 'enemys') {
         this.undoStack.pop();
@@ -806,6 +898,8 @@ export class MagicTowerEngine {
         return false;
       }
     }
+    const beforeKnife = this.items.knife;
+    const beforeI337 = this.items.I337;
     if (this.items.knife > 0) {
       if (this.floor !== 'base25') {
         this.items.knife -= 1;
@@ -822,7 +916,18 @@ export class MagicTowerEngine {
     }
     this.setBlock(this.floor, nx, ny, 201); // greenSlime
     this.route.push('key:50');
-    this._emit('tool', `使用神剑之证 → (${nx},${ny}) 变为绿色史莱姆！`, { x: nx, y: ny });
+    const knifeDiff = this.items.knife - beforeKnife;
+    const deltas = {};
+    if (knifeDiff) deltas.knife = knifeDiff;
+    if (this.items.I337 !== beforeI337) deltas.I337 = this.items.I337 - beforeI337;
+    this._emit('tool', `使用神剑之证：【${targetName}】→ 绿色史莱姆！（${knifeDiff ? `剩 ${this.items.knife}` : 'B25F 不消耗'}）`, {
+      tool: 'knife',
+      title: '使用【神剑之证】',
+      summary: `${targetName} → 绿史莱姆${knifeDiff ? ' (-1)' : ' (不消耗)'}`,
+      deltas,
+      x: nx,
+      y: ny,
+    });
     return true;
   }
 
@@ -847,7 +952,14 @@ export class MagicTowerEngine {
         this.pushUndo();
         this.route.push(direction);
         this.removeBlock(fid, 6, 2);
-        this._emit('door', '四个角落守卫已全灭，B18F 机关门开启！', { x: 6, y: 2 });
+        this._emit('door', '四个角落守卫已全灭，B18F 机关门开启！', {
+          doorId: 'specialDoor',
+          doorName: '机关门',
+          keyCostText: '机关解除',
+          deltas: {},
+          x: 6,
+          y: 2,
+        });
         return true;
       }
       this._emit('warn', `请先击败本层四个角落的怪物（当前 ${this.doorB18}/4）`);
@@ -908,7 +1020,14 @@ export class MagicTowerEngine {
     if (bid === 'lavaNet') {
       if (this.items.shoes) {
         this.removeBlock(fid, nx, ny);
-        this._emit('item', '冰之护符消除了血网！', { x: nx, y: ny });
+        this._emit('tool', '冰之护符消除了血网！', {
+          tool: 'shoes',
+          title: '冰之护符破血网',
+          summary: '❄️ 消除血网 (0伤)',
+          deltas: {},
+          x: nx,
+          y: ny,
+        });
       } else {
         const ld = this.data.values.lavaDamage;
         if (this.hp <= ld) {
@@ -917,24 +1036,31 @@ export class MagicTowerEngine {
           return false;
         }
         this.hp -= ld;
-        this._emit('damage', `踩中血网 -${ld} HP`, { hpDelta: -ld, x: nx, y: ny });
+        this._emit('damage', `踏过血网 -${ld} HP`, {
+          cause: 'lavaNet',
+          title: '🔥 血网灼伤',
+          hpDelta: -ld,
+          deltas: { hp: -ld },
+          x: nx,
+          y: ny,
+        });
       }
       return true;
     }
 
     if (bid === 'flower') {
       if (fid === 'main17' && nx === 3 && ny === 1 && this.items.magicKey) {
-        this._changeFloor('MOTA1', 6, 11);
+        this._changeFloor('MOTA1', 6, 11, 'portal');
       } else if (fid === 'base9' && nx === 5 && ny === 1) {
-        this._changeFloor('MOTA6', 6, 11);
+        this._changeFloor('MOTA6', 6, 11, 'portal');
       } else if (fid === 'base17' && nx === 11 && ny === 11) {
-        this._changeFloor('MOTA7', 6, 11);
+        this._changeFloor('MOTA7', 6, 11, 'portal');
       } else if (fid === 'base22' && nx === 11 && ny === 1) {
-        this._changeFloor('MOTA9', 6, 11);
+        this._changeFloor('MOTA9', 6, 11, 'portal');
       } else if (fid === 'main10' && nx === 1 && ny === 1 && this.flag10f) {
-        this._changeFloor('MOTA10', 6, 11);
+        this._changeFloor('MOTA10', 6, 11, 'portal');
       } else if (fid === 'base25' && nx === 6 && ny === 11) {
-        this._changeFloor('MOTA8', 6, 11);
+        this._changeFloor('MOTA8', 6, 11, 'portal');
       }
       return true;
     }
@@ -949,8 +1075,9 @@ export class MagicTowerEngine {
         this.route.push('no');
         return true;
       }
+      const cause = bid === 'upFloor' ? 'stair_up' : bid === 'downPortal' ? 'portal' : 'stair_down';
       if (fid === 'main0' && nx === 2 && ny === 2 && b === 88) {
-        this._changeFloor('base1', 2, 2);
+        this._changeFloor('base1', 2, 2, 'stair_down');
         return true;
       }
       const cf = this.data.floors[fid].changeFloor[`${nx},${ny}`];
@@ -962,7 +1089,7 @@ export class MagicTowerEngine {
         if (cf.loc) [tx, ty] = cf.loc;
         else if (cf.stair) [tx, ty] = this._resolveStairLoc(tf, cf.stair);
         else { tx = nx; ty = ny; }
-        this._changeFloor(tf, tx, ty);
+        this._changeFloor(tf, tx, ty, cause);
       }
       return true;
     }
@@ -980,18 +1107,35 @@ export class MagicTowerEngine {
     this.steps += 1;
     this.route.push(direction);
     if (this.poison) {
-      this.hp -= this.data.values.poisonDamage;
+      const pd = this.data.values.poisonDamage;
+      this.hp -= pd;
+      this._emit('poison_tick', `中毒扣血 -${pd} HP`, {
+        hpDelta: -pd,
+        deltas: { hp: -pd },
+        x: nx,
+        y: ny,
+      });
     }
     return true;
   }
 
-  _changeFloor(tf, tx, ty) {
+  _changeFloor(tf, tx, ty, cause = 'stair_up') {
+    const fromFloor = this.floor;
+    const fromTitle = this.data.floors[fromFloor]?.title || fromFloor;
+    const toTitle = this.data.floors[tf]?.title || tf;
     this.floor = tf;
     this.x = tx;
     this.y = ty;
     this.visited.add(tf);
     this.mapVersion += 1;
-    this._emit('floor', `进入 ${this.data.floors[tf].title}`);
+    const verb = cause === 'portal' ? '传送' : cause === 'stair_down' ? '下楼' : '上楼';
+    this._emit('floor', `${verb}：${fromTitle} → ${toTitle}`, {
+      cause,
+      fromFloor,
+      toFloor: tf,
+      fromTitle,
+      toTitle,
+    });
   }
 
   _openDoor(fid, x, y, bid, direction) {
@@ -1000,6 +1144,20 @@ export class MagicTowerEngine {
       blueDoor: 'blueKey',
       redDoor: 'redKey',
       greenDoor: 'greenKey',
+    };
+    const doorNames = {
+      yellowDoor: '黄门',
+      blueDoor: '蓝门',
+      redDoor: '红门',
+      greenDoor: '花门',
+      steelDoor: '铁门',
+      specialDoor: '机关门',
+    };
+    const keyLabels = {
+      yellowKey: '黄钥匙',
+      blueKey: '蓝钥匙',
+      redKey: '红钥匙',
+      greenKey: '花钥匙',
     };
     const k = keyMap[bid];
     if (k && this.items[k] < 1) {
@@ -1022,7 +1180,18 @@ export class MagicTowerEngine {
       this._emit('event', '魔王·格勒第：看来你的运气挺不错，一决雌雄吧！', { x, y });
       return true;
     }
-    this._emit('door', `打开了 ${this.getBlockInfo(0).name || '门'}`, { x, y });
+    const doorName = doorNames[bid] || '门';
+    const keyCostText = k ? `-1 ${keyLabels[k]}` : '免费开启';
+    const deltas = k ? { [k]: -1 } : {};
+    this._emit('door', `开启【${doorName}】(${keyCostText})`, {
+      doorId: bid,
+      doorName,
+      keyId: k || null,
+      keyCostText,
+      deltas,
+      x,
+      y,
+    });
     return true;
   }
 
@@ -1080,9 +1249,19 @@ export class MagicTowerEngine {
 
     const hpDelta = -dmg;
     const sign = hpDelta >= 0 ? `+${hpDelta.toLocaleString()}` : hpDelta.toLocaleString();
-    this._emit('battle', `击败【${e.name}】HP ${sign} · +$${e.money || 0} / +${e.exp || 0} EXP`, {
+    const moneyGain = e.money || 0;
+    const expGain = e.exp || 0;
+    const deltas = {};
+    if (hpDelta) deltas.hp = hpDelta;
+    if (moneyGain) deltas.money = moneyGain;
+    if (expGain) deltas.exp = expGain;
+    this._emit('battle', `击败【${e.name}】HP ${sign} · +$${moneyGain} / +${expGain} EXP`, {
       hpDelta,
       enemyId: eid,
+      enemyName: e.name,
+      moneyGain,
+      expGain,
+      deltas,
       x,
       y,
     });
@@ -1091,7 +1270,13 @@ export class MagicTowerEngine {
 
   _pickupItem(fid, x, y, bid) {
     const V = this.data.values;
-    const hpBefore = this.hp;
+    const before = {
+      hp: this.hp, lv: this.lv, atk: this.atk, ac: this.atkCritical,
+      def: this.def, dc: this.defCritical, agi: this.agi, money: this.money,
+      yellowKey: this.items.yellowKey, blueKey: this.items.blueKey,
+      redKey: this.items.redKey, greenKey: this.items.greenKey,
+      keydoor: this.items.keydoor, knife: this.items.knife,
+    };
     this.removeBlock(fid, x, y);
 
     if ([
@@ -1158,10 +1343,53 @@ export class MagicTowerEngine {
     }
 
     const iname = this.data.items[bid]?.name || bid;
-    const hpDelta = this.hp - hpBefore;
-    this._emit('item', `获得【${iname}】${hpDelta > 0 ? ` (+${hpDelta.toLocaleString()} HP)` : ''}`, {
+    const deltas = {};
+    const hpDelta = this.hp - before.hp;
+    if (hpDelta) deltas.hp = hpDelta;
+    if (this.lv !== before.lv) deltas.lv = this.lv - before.lv;
+    if (this.atk !== before.atk) deltas.atk = this.atk - before.atk;
+    if (this.atkCritical !== before.ac) deltas.ac = this.atkCritical - before.ac;
+    if (this.def !== before.def) deltas.def = this.def - before.def;
+    if (this.defCritical !== before.dc) deltas.dc = this.defCritical - before.dc;
+    if (this.agi !== before.agi) deltas.agi = this.agi - before.agi;
+    if (this.money !== before.money) deltas.money = this.money - before.money;
+    if (this.items.yellowKey !== before.yellowKey) deltas.yellowKey = this.items.yellowKey - before.yellowKey;
+    if (this.items.blueKey !== before.blueKey) deltas.blueKey = this.items.blueKey - before.blueKey;
+    if (this.items.redKey !== before.redKey) deltas.redKey = this.items.redKey - before.redKey;
+    if (this.items.greenKey !== before.greenKey) deltas.greenKey = this.items.greenKey - before.greenKey;
+    if (this.items.keydoor !== before.keydoor) deltas.keydoor = this.items.keydoor - before.keydoor;
+    if (this.items.knife !== before.knife) deltas.knife = this.items.knife - before.knife;
+
+    const parts = [];
+    if (deltas.lv) parts.push(`+${deltas.lv} LV`);
+    if (deltas.hp) parts.push(bid === 'superPotion' ? `HP ×2 (+${hpDelta.toLocaleString()})` : `+${hpDelta.toLocaleString()} HP`);
+    if (deltas.atk) parts.push(`+${deltas.atk} 攻击${deltas.ac ? ` (+${deltas.ac}临界)` : ''}`);
+    if (deltas.def) parts.push(`+${deltas.def} 防御${deltas.dc ? ` (${deltas.dc}临界)` : ''}`);
+    if (deltas.agi) parts.push(`+${deltas.agi} 敏捷`);
+    if (deltas.money) parts.push(`+$${deltas.money} 金币`);
+    if (bid === 'bigKey') parts.push('黄/蓝/红钥匙 各+1');
+    else {
+      if (deltas.yellowKey) parts.push(`+${deltas.yellowKey} 黄钥匙`);
+      if (deltas.blueKey) parts.push(`+${deltas.blueKey} 蓝钥匙`);
+      if (deltas.redKey) parts.push(`+${deltas.redKey} 红钥匙`);
+      if (deltas.greenKey) parts.push(`+${deltas.greenKey} 花钥匙`);
+    }
+    if (deltas.keydoor) parts.push(`+${deltas.keydoor} 随意门`);
+    if (deltas.knife) parts.push(`+${deltas.knife} 神剑之证`);
+    if (bid === 'poisonWine') parts.push('解毒');
+    if (bid === 'weakWine') parts.push('解衰弱');
+    if (bid === 'shoes') parts.push('免疫血网');
+    if (bid === 'pickaxe') parts.push('交盗贼开地下室');
+    if (bid === 'magic_amulet') parts.push('削弱法师防御');
+    if (bid === 'proof_sage' || bid === 'proof_brave' || bid === 'proof_tyrant') parts.push('待 14F 鉴定');
+    const summary = parts.join(' · ');
+
+    this._emit('item', `获得【${iname}】${summary ? ` (${summary})` : ''}`, {
       hpDelta,
       itemId: bid,
+      itemName: iname,
+      summary,
+      deltas,
       x,
       y,
     });
@@ -1174,7 +1402,14 @@ export class MagicTowerEngine {
       this.route.push(direction);
       this.agi += 3;
       this.removeBlock(fid, x, y);
-      this._emit('item', `获得【加速之翼】敏捷 +3 → ${this.agi}`, { x, y });
+      this._emit('item', `获得【加速之翼】敏捷 +3 → ${this.agi}`, {
+        itemId: 'agi_fly',
+        itemName: '加速之翼',
+        summary: '+3 敏捷',
+        deltas: { agi: 3 },
+        x,
+        y,
+      });
       return true;
     }
 
@@ -1183,7 +1418,12 @@ export class MagicTowerEngine {
       this.route.push(direction);
       this.shopsVisited.add(shopId);
       this.activeShop = shopId;
-      this._emit('shop', `打开 ${SHOP_META[shopId].name}`, { x, y });
+      this._emit('shop_open', `进入 ${SHOP_META[shopId].name}`, {
+        shopId,
+        shopName: SHOP_META[shopId].name,
+        x,
+        y,
+      });
       return true;
     };
 
@@ -1234,7 +1474,15 @@ export class MagicTowerEngine {
             this.money -= 15;
             this.hp += 200;
             this.hideBlock('main4', 7, 4);
-            this._emit('item', '花 $15 回复 200 体力！', { hpDelta: 200, x, y });
+            this._emit('item', '4F商人：花 $15 回复 +200 HP！', {
+              itemId: 'redPotion',
+              itemName: '4F商人回血',
+              summary: '+200 HP (-$15)',
+              hpDelta: 200,
+              deltas: { hp: 200, money: -15 },
+              x,
+              y,
+            });
           }
         },
       };
@@ -1255,7 +1503,14 @@ export class MagicTowerEngine {
             this.money -= 40;
             this.atk += 4;
             this.hideBlock('main5', 8, 1);
-            this._emit('item', '花 $40 买下两颗红宝石（攻击 +4）！', { x, y });
+            this._emit('item', '5F商人：花 $40 买下两颗红宝石（+4 攻击）！', {
+              itemId: 'redGem',
+              itemName: '红宝石 ×2',
+              summary: '+4 攻击 (-$40)',
+              deltas: { atk: 4, money: -40 },
+              x,
+              y,
+            });
           }
         },
       };
@@ -1275,6 +1530,12 @@ export class MagicTowerEngine {
           if (ch === 0 && this.poison && this.money >= 70) {
             this.money -= 100;
             this.triggerDebuff('remove', 'poison');
+            this._emit('event', 'B9F医生：花费 $100 成功解毒！', {
+              summary: '解毒 (-$100)',
+              deltas: { money: -100 },
+              x,
+              y,
+            });
           }
         },
       };
@@ -1295,7 +1556,14 @@ export class MagicTowerEngine {
             this.money -= 700;
             this.items.magic_amulet += 1;
             this.hideBlock('base16', 1, 7);
-            this._emit('item', '购买了【魔法护符】！', { x, y });
+            this._emit('item', '购买了【魔法护符】(-$700)！', {
+              itemId: 'magic_amulet',
+              itemName: '魔法护符',
+              summary: '削弱法师防御 (-$700)',
+              deltas: { money: -700, magic_amulet: 1 },
+              x,
+              y,
+            });
           }
         },
       };
@@ -1317,7 +1585,12 @@ export class MagicTowerEngine {
               this.money -= 500;
               this.proofLv = 2;
               this.atkTimes += 1;
-              this._emit('event', '勇者之证升级为 Lv2！');
+              this._emit('event', '勇者之证升级为 Lv2！（-$500）', {
+                summary: '勇者 Lv2 (-$500)',
+                deltas: { money: -500 },
+                x,
+                y,
+              });
             }
           },
         };
@@ -1341,7 +1614,12 @@ export class MagicTowerEngine {
             if (ch === 0) {
               this.exp -= 100;
               this.proofLv = 3;
-              this._emit('event', '霸者之证升级为 Lv3！');
+              this._emit('event', '霸者之证升级为 Lv3！（-100 EXP）', {
+                summary: '霸者 Lv3 (-100 EXP)',
+                deltas: { exp: -100 },
+                x,
+                y,
+              });
             }
           },
         };
@@ -1391,7 +1669,14 @@ export class MagicTowerEngine {
     } else if (fid === 'main8' && x === 10 && y === 8) {
       this.items.fly += 1;
       this.hideBlock('main8', 10, 8);
-      this._emit('item', '获得【黄金色羽根】！按 F 可自由传送已探索楼层，按 G 可打开快捷商店！', { x, y });
+      this._emit('item', '获得【黄金色羽根】！按 F 可自由传送已探索楼层，按 G 可打开快捷商店！', {
+        itemId: 'fly',
+        itemName: '黄金色羽根',
+        summary: '解锁传送 & 快捷商店',
+        deltas: { fly: 1 },
+        x,
+        y,
+      });
       return true;
     } else if (fid === 'main14' && x === 2 && y === 1) {
       if (this.npc13Times === 0) {
@@ -1402,52 +1687,66 @@ export class MagicTowerEngine {
       if (this.npc13Times === 1 && !this.proof) {
         if (this.items.proof_brave) {
           this.cri += 5; this.proof = true; this.proofType = 'brave'; this.proofLv = 1; this.npc13Times = 2;
-          this._emit('event', '鉴定成功！【勇者之证 Lv1】暴击 +5！');
+          this._emit('event', '鉴定成功！【勇者之证 Lv1】暴击 +5%！', { summary: '勇者 Lv1 (+5%暴击)', deltas: { cri: 5 }, x, y });
           return true;
         }
         if (this.items.proof_tyrant) {
           this.atk += 15; this.def += 15; this.proof = true; this.proofType = 'tyrant'; this.proofLv = 1; this.npc13Times = 2;
-          this._emit('event', '鉴定成功！【霸者之证 Lv1】攻防各 +15！');
+          this._emit('event', '鉴定成功！【霸者之证 Lv1】攻防各 +15！', { summary: '霸者 Lv1 (+15攻/+15防)', deltas: { atk: 15, def: 15 }, x, y });
           return true;
         }
         if (this.items.proof_sage) {
           this.agi += 5; this.proof = true; this.proofType = 'sage'; this.proofLv = 1; this.npc13Times = 2;
-          this._emit('event', '鉴定成功！【贤者之证 Lv1】敏捷 +5 → 战斗闪避可回复生命！');
+          this._emit('event', '鉴定成功！【贤者之证 Lv1】敏捷 +5 → 战斗闪避可回复生命！', { summary: '贤者 Lv1 (+5敏捷)', deltas: { agi: 5 }, x, y });
           return true;
         }
       }
     } else if (fid === 'MOTA5' && x === 6 && y === 10) {
       this.setBlock('MOTA5', 6, 10, 241); // badHero
-      this._emit('event', '黑暗中的身影竟是【自己】！击败他才能离开魔塔 5F！', { x, y });
+      this._emit('event', '黑暗中的身影竟是【自己】！击败他才能离开魔塔 5F！', { summary: 'Boss 出现！', x, y });
       return true;
     } else if (fid === 'base2' && x === 6 && y === 6) {
       if (this.npcb2times === 0) {
         this.items.magicKey += 1;
         this.npcb2times = 1;
-        this._emit('item', 'B2F 仙子赠予【神秘之钥】！可前往主塔 17F (3,1) 开启魔塔 1F 密道！', { x, y });
+        this._emit('item', 'B2F 仙子赠予【神秘之钥】！可前往主塔 17F (3,1) 开启魔塔 1F 密道！', {
+          itemId: 'magicKey',
+          itemName: '神秘之钥',
+          summary: '开启 17F 魔塔密道',
+          deltas: { magicKey: 1 },
+          x,
+          y,
+        });
         return true;
       }
       if (this.npcb2times === 1 && (this.items.proof_brave || this.items.proof_tyrant || this.items.proof_sage)) {
         this.showBlock('base2', 1, 1);
         this.npcb2times = 2;
-        this._emit('event', 'B2F 仙子看到了你的徽章，开启了通往 B3F 的楼梯 (1,1)！', { x, y });
+        this._emit('event', 'B2F 仙子看到了你的徽章，开启了通往 B3F 的楼梯 (1,1)！', { summary: '开启 B3F 楼梯', x, y });
         return true;
       }
     } else if (fid === 'base7' && x === 4 && y === 8) {
       this.items.keydoor += 10;
       this.hideBlock('base7', 4, 8);
-      this._emit('item', '获得【10×随意门】！（按 1 对暗墙/血网使用）', { x, y });
+      this._emit('item', '获得【10×随意门】！（按 1 对暗墙/血网使用）', {
+        itemId: 'keydoor',
+        itemName: '随意门 ×10',
+        summary: '+10 随意门',
+        deltas: { keydoor: 10 },
+        x,
+        y,
+      });
       return true;
     } else if (fid === 'base7' && x === 11 && y === 9) {
       if (this.lv >= 20 && this.proofType === 'sage' && this.proofLv === 1) {
         this.proofLv = 2;
-        this._emit('event', '恭喜！【贤者之证】升级为 Lv2！');
+        this._emit('event', '恭喜！【贤者之证】升级为 Lv2！', { summary: '贤者 Lv2！', x, y });
         return true;
       }
     } else if (fid === 'base14' && x === 3 && y === 11) {
       if (this.proofType === 'brave' && this.proofLv === 2 && this.lv >= 35) {
         this.proofLv = 3;
-        this._emit('event', '勇者之证升级为 Lv3！');
+        this._emit('event', '勇者之证升级为 Lv3！', { summary: '勇者 Lv3！', x, y });
         return true;
       }
     } else if (fid === 'base17' && x === 1 && y === 11) {

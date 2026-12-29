@@ -33,6 +33,14 @@
       </div>
 
       <div class="topbar-actions">
+        <label class="toggle-chip" title="使用原版《新新魔塔 Ver 1.1》像素贴图（取消勾选可切换为矢量图）">
+          <input type="checkbox" id="toggle-original" checked />
+          <span>原版贴图</span>
+        </label>
+        <label class="toggle-chip" title="启用平滑移动插值、商店/传送提示停顿与动画单步推进">
+          <input type="checkbox" id="toggle-smooth" checked />
+          <span>丝滑动画</span>
+        </label>
         <label class="toggle-chip" title="在怪物格上显示精确损血/回血预测">
           <input type="checkbox" id="toggle-dmg" checked />
           <span>显伤</span>
@@ -68,7 +76,7 @@
           <span id="debuff-badge" class="debuff-badge hidden"></span>
         </div>
 
-        <div class="hp-card">
+        <div id="box-hp" class="hp-card">
           <div class="hp-header">
             <span class="hp-label">体力 HP</span>
             <span id="hp-target-pct" class="hp-pct">0.0%</span>
@@ -80,27 +88,27 @@
         </div>
 
         <div class="stats-grid">
-          <div class="stat-box">
+          <div id="box-lv" class="stat-box">
             <span class="k">等级 LV</span>
             <span id="stat-lv" class="v">1</span>
           </div>
-          <div class="stat-box">
+          <div id="box-agi" class="stat-box">
             <span class="k">敏捷 / 暴击</span>
             <span class="v"><span id="stat-agi">2</span> / <span id="stat-cri">5</span>%</span>
           </div>
-          <div class="stat-box atk">
+          <div id="box-atk" class="stat-box atk">
             <span class="k">攻击 ATK <small id="stat-ac" class="crit">临界 0</small></span>
             <span id="stat-atk" class="v">10</span>
           </div>
-          <div class="stat-box def">
+          <div id="box-def" class="stat-box def">
             <span class="k">防御 DEF <small id="stat-dc" class="crit">临界 30</small></span>
             <span id="stat-def" class="v">10</span>
           </div>
-          <div class="stat-box gold">
+          <div id="box-money" class="stat-box gold">
             <span class="k">金币 Gold</span>
             <span id="stat-money" class="v">0</span>
           </div>
-          <div class="stat-box exp">
+          <div id="box-exp" class="stat-box exp">
             <span class="k">经验 EXP</span>
             <span id="stat-exp" class="v">0</span>
           </div>
@@ -108,10 +116,10 @@
 
         <div class="section-label">钥匙与关键道具</div>
         <div class="keys-row">
-          <div class="key-pill yellow"><span class="dot"></span>黄 <strong id="key-yellow">1</strong></div>
-          <div class="key-pill blue"><span class="dot"></span>蓝 <strong id="key-blue">1</strong></div>
-          <div class="key-pill red"><span class="dot"></span>红 <strong id="key-red">1</strong></div>
-          <div class="key-pill green"><span class="dot"></span>花 <strong id="key-green">0</strong></div>
+          <div id="pill-yellow" class="key-pill yellow"><span class="dot"></span>黄 <strong id="key-yellow">1</strong></div>
+          <div id="pill-blue" class="key-pill blue"><span class="dot"></span>蓝 <strong id="key-blue">1</strong></div>
+          <div id="pill-red" class="key-pill red"><span class="dot"></span>红 <strong id="key-red">1</strong></div>
+          <div id="pill-green" class="key-pill green"><span class="dot"></span>花 <strong id="key-green">0</strong></div>
         </div>
 
         <div class="tools-row">
@@ -158,14 +166,19 @@
           </div>
         </div>
 
-        <!-- Hover Tile Inspector & Live Log -->
+        <!-- Hover Tile Inspector & Live Action Feed -->
         <div class="stage-footer">
           <div id="hover-info" class="hover-info">
             悬停任意格子查看怪物/道具详情；点击地图自动寻路移动，方向键/WASD 控制。
           </div>
-          <div id="event-log" class="event-log">
-            欢迎来到新新魔塔 Ver 1.1（极速模式）！
+          <div class="action-feed-head">
+            <span class="feed-head-title">📜 实时动态</span>
+            <div id="event-log" class="event-log">
+              欢迎来到新新魔塔 Ver 1.1（极速模式）！
+            </div>
+            <button id="btn-clear-feed" class="btn-mini-ghost" title="清空历史记录">清空</button>
           </div>
+          <div id="action-feed" class="action-feed" aria-live="polite"></div>
         </div>
 
         <!-- Touch / Compact D-Pad -->
@@ -198,10 +211,10 @@
             <span>✦ 贤者</span><small>38.93M</small>
           </button>
           <button class="guide-emblem-tab emblem-switch-btn brave" data-emblem="brave" role="tab">
-            <span>⚔️ 勇者</span><small>120,360</small>
+            <span>⚔️ 勇者</span><small>125,675</small>
           </button>
           <button class="guide-emblem-tab emblem-switch-btn tyrant" data-emblem="tyrant" role="tab">
-            <span>👑 霸者</span><small>40,825</small>
+            <span>👑 霸者</span><small>46,862</small>
           </button>
         </div>
 

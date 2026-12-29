@@ -411,11 +411,13 @@ kbd {
 .debuff-badge.weak { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid #a855f7; }
 
 .hp-card {
+  position: relative;
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.85));
   border: 1px solid rgba(52, 211, 153, 0.3);
   border-radius: 10px;
   padding: 9px 11px;
   margin-bottom: 10px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .hp-header {
@@ -456,10 +458,12 @@ kbd {
 }
 
 .stat-box {
+  position: relative;
   background: var(--surface-2);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
   padding: 6px 8px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .stat-box .k {
@@ -507,15 +511,18 @@ kbd {
 }
 
 .key-pill {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   padding: 5px 4px;
   border-radius: 7px;
+  border: 1px solid transparent;
   background: var(--surface-2);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .key-pill .dot {
@@ -537,6 +544,7 @@ kbd {
 }
 
 .tool-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -547,6 +555,53 @@ kbd {
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+/* HUD Stat Delta Flash Animations */
+.flash-pos {
+  border-color: rgba(52, 211, 153, 0.85) !important;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.28);
+}
+
+.flash-neg {
+  border-color: rgba(251, 113, 133, 0.85) !important;
+  box-shadow: 0 0 12px rgba(251, 113, 133, 0.28);
+}
+
+.hud-delta {
+  position: absolute;
+  top: -7px;
+  right: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  pointer-events: none;
+  z-index: 8;
+  white-space: nowrap;
+  animation: hudDeltaPop 0.88s ease-out forwards;
+}
+
+.hud-delta.pos {
+  background: rgba(6, 78, 59, 0.95);
+  border: 1px solid #34d399;
+  color: #6ee7b7;
+}
+
+.hud-delta.neg {
+  background: rgba(127, 29, 29, 0.95);
+  border: 1px solid #fb7185;
+  color: #fecdd3;
+}
+
+@keyframes hudDeltaPop {
+  0% { opacity: 0; transform: translateY(4px) scale(0.88); }
+  16% { opacity: 1; transform: translateY(0) scale(1); }
+  75% { opacity: 1; transform: translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translateY(-12px) scale(0.96); }
 }
 
 .tool-btn:hover { background: var(--surface-3); border-color: var(--violet); }
@@ -643,10 +698,10 @@ kbd {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 8px 12px;
+  padding: 8px 11px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .hover-info {
@@ -655,15 +710,160 @@ kbd {
   min-height: 18px;
 }
 
+.action-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-top: 5px;
+}
+
+.feed-head-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--gold);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .event-log {
+  flex: 1;
   font-size: 11.5px;
   color: #6ee7b7;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  padding-top: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.btn-mini-ghost {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-mini-ghost:hover {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+.action-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 126px;
+  min-height: 68px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.action-feed:empty::before {
+  content: "执行操作或开始自动演示后，此处将实时记录每次战斗、拾取、商店交易与传送详情。";
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px 4px;
+}
+
+.feed-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(26, 35, 56, 0.72);
+  border-left: 2.5px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.feed-row.newest {
+  background: rgba(34, 46, 71, 0.95);
+}
+
+.feed-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.feed-row.battle { border-left-color: #34d399; }
+.feed-badge.battle { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+
+.feed-row.item { border-left-color: #38bdf8; }
+.feed-badge.item { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+
+.feed-row.key { border-left-color: #facc15; }
+.feed-badge.key { background: rgba(250, 204, 21, 0.2); color: #fef08a; }
+
+.feed-row.shop { border-left-color: #fbbf24; }
+.feed-badge.shop { background: rgba(251, 191, 36, 0.22); color: #fde047; }
+
+.feed-row.door { border-left-color: #f59e0b; }
+.feed-badge.door { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+
+.feed-row.tool { border-left-color: #e879f9; }
+.feed-badge.tool { background: rgba(232, 121, 249, 0.2); color: #f5d0fe; }
+
+.feed-row.fly { border-left-color: #fbbf24; }
+.feed-badge.fly { background: rgba(251, 191, 36, 0.22); color: #fef08a; }
+
+.feed-row.floor { border-left-color: #818cf8; }
+.feed-badge.floor { background: rgba(129, 140, 248, 0.2); color: #c7d2fe; }
+
+.feed-row.damage { border-left-color: #fb7185; }
+.feed-badge.damage { background: rgba(251, 113, 133, 0.22); color: #fda4af; }
+
+.feed-row.event { border-left-color: #f472b6; }
+.feed-badge.event { background: rgba(244, 114, 182, 0.2); color: #fbcfe8; }
+
+.feed-floor {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+  min-width: 34px;
+}
+
+.feed-main {
+  flex: 1;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feed-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde047;
+  flex-shrink: 0;
+}
+
+.feed-detail {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.feed-detail.pos { color: #4ade80; }
+.feed-detail.neg { color: #fb923c; }
+.feed-detail.gold { color: #fde047; }
 
 .dpad-bar {
   width: 100%;
