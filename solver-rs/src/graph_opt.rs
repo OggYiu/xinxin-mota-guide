@@ -277,30 +277,30 @@ impl GraphState {
     }
 
     #[inline(always)]
-    fn push(&mut self, a: GraphAct) {
+    pub(crate) fn push(&mut self, a: GraphAct) {
         if self.record { self.actions.push(a); }
     }
 
     #[inline(always)]
-    fn is_reg_unlocked(&self, rid: u16) -> bool {
+    pub(crate) fn is_reg_unlocked(&self, rid: u16) -> bool {
         let r = rid as usize;
         ((self.unlocked_reg[r >> 6] >> (r & 63)) & 1) != 0
     }
 
     #[inline(always)]
-    fn is_node_opened(&self, nid: u16) -> bool {
+    pub(crate) fn is_node_opened(&self, nid: u16) -> bool {
         let n = nid as usize;
         ((self.opened_node[n >> 6] >> (n & 63)) & 1) != 0
     }
 
     #[inline(always)]
-    fn is_node_frontier(&self, nid: u16) -> bool {
+    pub(crate) fn is_node_frontier(&self, nid: u16) -> bool {
         let n = nid as usize;
         ((self.frontier_node[n >> 6] >> (n & 63)) & 1) != 0
     }
 
     #[inline(always)]
-    fn add_frontier(&mut self, wg: &WorldGraph, nid: u16) {
+    pub(crate) fn add_frontier(&mut self, wg: &WorldGraph, nid: u16) {
         let n = nid as usize;
         if wg.nodes[n].pruned { return; }
         if ((self.opened_node[n >> 6] >> (n & 63)) & 1) == 0 {
@@ -308,7 +308,7 @@ impl GraphState {
         }
     }
 
-    fn unlock_region(&mut self, wg: &WorldGraph, rid: u16) {
+    pub(crate) fn unlock_region(&mut self, wg: &WorldGraph, rid: u16) {
         if rid == u16::MAX { return; }
         let r = rid as usize;
         if wg.regions[r].pruned || ((self.unlocked_reg[r >> 6] >> (r & 63)) & 1) != 0 { return; }
@@ -328,7 +328,7 @@ impl GraphState {
         }
     }
 
-    fn mark_node_opened(&mut self, wg: &WorldGraph, nid: u16, propagate_pass: bool) {
+    pub(crate) fn mark_node_opened(&mut self, wg: &WorldGraph, nid: u16, propagate_pass: bool) {
         let n = nid as usize;
         self.opened_node[n >> 6] |= 1u64 << (n & 63);
         self.frontier_node[n >> 6] &= !(1u64 << (n & 63));
@@ -466,26 +466,26 @@ impl GraphState {
         true
     }
 
-    fn ensure_yk(&mut self, n: i16) -> bool {
+    pub(crate) fn ensure_yk(&mut self, n: i16) -> bool {
         while self.yk < n {
             if !self.shop_buy(SHOP_KEY, 0) { return false; }
         }
         true
     }
-    fn ensure_bk(&mut self, n: i16) -> bool {
+    pub(crate) fn ensure_bk(&mut self, n: i16) -> bool {
         while self.bk < n {
             if !self.shop_buy(SHOP_KEY, 1) { return false; }
         }
         true
     }
-    fn ensure_kd(&mut self, n: i16) -> bool {
+    pub(crate) fn ensure_kd(&mut self, n: i16) -> bool {
         while self.kd < n {
             if !self.shop_buy(SHOP_DOOR, 0) { return false; }
         }
         true
     }
 
-    fn count_frontier_kind(&self, wg: &WorldGraph, target: NodeKind) -> u16 {
+    pub(crate) fn count_frontier_kind(&self, wg: &WorldGraph, target: NodeKind) -> u16 {
         let mut c = 0u16;
         for w in 0..NODE_WORDS {
             let mut bits = self.frontier_node[w];
@@ -498,11 +498,11 @@ impl GraphState {
         c
     }
 
-    fn has_frontier_kind(&self, wg: &WorldGraph, target: NodeKind) -> bool {
+    pub(crate) fn has_frontier_kind(&self, wg: &WorldGraph, target: NodeKind) -> bool {
         self.count_frontier_kind(wg, target) > 0
     }
 
-    fn cure_poison_graph(&mut self, wg: &WorldGraph) -> bool {
+    pub(crate) fn cure_poison_graph(&mut self, wg: &WorldGraph) -> bool {
         if !self.poison { return true; }
         // First look for a free PoisonWine in frontier!
         for w in 0..NODE_WORDS {
@@ -546,7 +546,7 @@ impl GraphState {
         false
     }
 
-    fn cure_weak_graph(&mut self, wg: &WorldGraph) -> bool {
+    pub(crate) fn cure_weak_graph(&mut self, wg: &WorldGraph) -> bool {
         if !self.weak { return true; }
         for w in 0..NODE_WORDS {
             let mut bits = self.frontier_node[w];
@@ -565,7 +565,7 @@ impl GraphState {
         false
     }
 
-    fn buy_stat_cheapest(&mut self, ch: i8, keep_g: i32) -> bool {
+    pub(crate) fn buy_stat_cheapest(&mut self, ch: i8, keep_g: i32) -> bool {
         let has3 = self.has_shop(SHOP_3F);
         let hasb = self.has_shop(SHOP_B5F);
         let c3 = 20 + self.t3;

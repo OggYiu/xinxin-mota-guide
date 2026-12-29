@@ -1,0 +1,656 @@
+{
+  "brave": {
+    "emblem": "brave",
+    "elapsed_secs": 522.6,
+    "teacher_mean_hp": 122630.5,
+    "teacher_best_hp": 124043,
+    "elite_top_hp": 127416,
+    "ppo1_best_rollout_hp": 112769,
+    "ppo2_best_rollout_hp": 127416,
+    "total_ppo_games": 1539,
+    "total_ppo_env_steps": 1417664,
+    "stages": [
+      {
+        "stage": "0. Random Init (4-blk, 1.91M)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 62.15625
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 60.59375
+        }
+      },
+      {
+        "stage": "1. BC 1 (4-blk, 1.91M)",
+        "metrics": {
+          "train_ce": 0.0694,
+          "train_acc": 0.9673,
+          "val_ce": 0.075,
+          "val_acc": 0.9625,
+          "entropy": 0.0729
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.34375,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 46175.0,
+          "expected_hp": 15872.7,
+          "best_graph_hp": 113940,
+          "best_grid_0hp": 102316,
+          "avg_steps": 1063.875
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.59375,
+          "greedy_won": true,
+          "greedy_hp": 46540,
+          "mean_win_hp": 48314.57894736842,
+          "expected_hp": 28686.8,
+          "best_graph_hp": 80016,
+          "best_grid_0hp": 69143,
+          "avg_steps": 992.28125
+        }
+      },
+      {
+        "stage": "3. Critic Warmup + PPO 1 (4-blk)",
+        "metrics": {
+          "init_huber": 0.0038,
+          "best_huber": 0.0021,
+          "actor_hash": "53e3533eeb0a0d09",
+          "total_games": 768,
+          "total_env_steps": 712334,
+          "best_rollout_max_hp": 112769,
+          "best_expected_hp": 30115.2
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.28125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 44736.11111111111,
+          "expected_hp": 12582.0,
+          "best_graph_hp": 80201,
+          "best_grid_0hp": 52395,
+          "avg_steps": 1069.90625
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.65625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 53485.90476190476,
+          "expected_hp": 35100.1,
+          "best_graph_hp": 90495,
+          "best_grid_0hp": 75767,
+          "avg_steps": 1042.59375
+        }
+      },
+      {
+        "stage": "4-5a. Net2Net 8-blk + Elite BC 2",
+        "metrics": {
+          "train_ce": 0.0754,
+          "train_acc": 0.9683,
+          "val_ce": 0.0589,
+          "val_acc": 0.9717,
+          "entropy": 0.0825,
+          "net2net_diff": 0.0
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.3125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 59573.8,
+          "expected_hp": 18616.8,
+          "best_graph_hp": 113210,
+          "best_grid_0hp": 102666,
+          "avg_steps": 1041.0
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.53125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 58305.76470588235,
+          "expected_hp": 30974.9,
+          "best_graph_hp": 86102,
+          "best_grid_0hp": 56885,
+          "avg_steps": 1028.96875
+        }
+      },
+      {
+        "stage": "5b. PPO 2 (8-blk, 3.69M, Pure Neural Agent B)",
+        "metrics": {
+          "init_huber": 0.0043,
+          "best_huber": 0.0038,
+          "actor_hash": "afd8239b2e274e55",
+          "total_games": 771,
+          "total_env_steps": 705330,
+          "best_rollout_max_hp": 127416,
+          "best_expected_hp": 24886.7
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 73293.0,
+          "expected_hp": 9161.6,
+          "best_graph_hp": 101880,
+          "best_grid_0hp": 80556,
+          "avg_steps": 1024.90625
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.21875,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 67966.0,
+          "expected_hp": 14867.6,
+          "best_graph_hp": 103669,
+          "best_grid_0hp": 88635,
+          "avg_steps": 994.84375
+        }
+      },
+      {
+        "stage": "6. Final Agent A (8-blk + Repair + Endgame DP)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 73293.0,
+          "expected_hp": 9161.6,
+          "best_graph_hp": 101880,
+          "best_grid_0hp": 80556,
+          "avg_steps": 1024.90625
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.46875,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 74747.73333333334,
+          "expected_hp": 35038.0,
+          "best_graph_hp": 123608,
+          "best_grid_0hp": 107924,
+          "avg_steps": 997.0
+        }
+      }
+    ],
+    "final_agent_b": {
+      "n_games": 32,
+      "win_rate": 0.125,
+      "greedy_won": false,
+      "greedy_hp": 0,
+      "mean_win_hp": 73293.0,
+      "expected_hp": 9161.6,
+      "best_graph_hp": 101880,
+      "best_grid_0hp": 80556,
+      "avg_steps": 1024.90625
+    },
+    "final_agent_a": {
+      "n_games": 32,
+      "win_rate": 0.46875,
+      "greedy_won": false,
+      "greedy_hp": 0,
+      "mean_win_hp": 74747.73333333334,
+      "expected_hp": 35038.0,
+      "best_graph_hp": 123608,
+      "best_grid_0hp": 107924,
+      "avg_steps": 997.0
+    }
+  },
+  "tyrant": {
+    "emblem": "tyrant",
+    "elapsed_secs": 476.4,
+    "teacher_mean_hp": 48058.8,
+    "teacher_best_hp": 48965,
+    "elite_top_hp": 48827,
+    "ppo1_best_rollout_hp": 44676,
+    "ppo2_best_rollout_hp": 48827,
+    "total_ppo_games": 1543,
+    "total_ppo_env_steps": 983506,
+    "stages": [
+      {
+        "stage": "0. Random Init (4-blk, 1.91M)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 45.34375
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 39.28125
+        }
+      },
+      {
+        "stage": "1. BC 1 (4-blk, 1.91M)",
+        "metrics": {
+          "train_ce": 0.0295,
+          "train_acc": 0.9892,
+          "val_ce": 0.0276,
+          "val_acc": 0.9898,
+          "entropy": 0.0324
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.25,
+          "greedy_won": true,
+          "greedy_hp": 37172,
+          "mean_win_hp": 29953.75,
+          "expected_hp": 7488.4,
+          "best_graph_hp": 42432,
+          "best_grid_0hp": 34692,
+          "avg_steps": 917.6875
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.15625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 24375.4,
+          "expected_hp": 3808.7,
+          "best_graph_hp": 42556,
+          "best_grid_0hp": 0,
+          "avg_steps": 899.6875
+        }
+      },
+      {
+        "stage": "3. Critic Warmup + PPO 1 (4-blk)",
+        "metrics": {
+          "init_huber": 0.0085,
+          "best_huber": 0.0041,
+          "actor_hash": "b264fb7b4eb22ce4",
+          "total_games": 774,
+          "total_env_steps": 247390,
+          "best_rollout_max_hp": 44676,
+          "best_expected_hp": 1836.9
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.0625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 3796.5,
+          "expected_hp": 237.3,
+          "best_graph_hp": 4245,
+          "best_grid_0hp": 0,
+          "avg_steps": 978.125
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.40625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 19781.23076923077,
+          "expected_hp": 8036.1,
+          "best_graph_hp": 43005,
+          "best_grid_0hp": 5312,
+          "avg_steps": 1010.46875
+        }
+      },
+      {
+        "stage": "4-5a. Net2Net 8-blk + Elite BC 2",
+        "metrics": {
+          "train_ce": 0.0246,
+          "train_acc": 0.9902,
+          "val_ce": 0.0261,
+          "val_acc": 0.9908,
+          "entropy": 0.0274,
+          "net2net_diff": 0.0
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.0625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 38290.0,
+          "expected_hp": 2393.1,
+          "best_graph_hp": 42535,
+          "best_grid_0hp": 22941,
+          "avg_steps": 1052.53125
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.15625,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 31566.8,
+          "expected_hp": 4932.3,
+          "best_graph_hp": 42336,
+          "best_grid_0hp": 34196,
+          "avg_steps": 1032.1875
+        }
+      },
+      {
+        "stage": "5b. PPO 2 (8-blk, 3.69M, Pure Neural Agent B)",
+        "metrics": {
+          "init_huber": 0.0045,
+          "best_huber": 0.0033,
+          "actor_hash": "c2ad9d1f67919521",
+          "total_games": 769,
+          "total_env_steps": 736116,
+          "best_rollout_max_hp": 48827,
+          "best_expected_hp": 12411.3
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.40625,
+          "greedy_won": true,
+          "greedy_hp": 19093,
+          "mean_win_hp": 21689.46153846154,
+          "expected_hp": 8811.3,
+          "best_graph_hp": 43291,
+          "best_grid_0hp": 33351,
+          "avg_steps": 1077.375
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.5,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 32963.8125,
+          "expected_hp": 16481.9,
+          "best_graph_hp": 46421,
+          "best_grid_0hp": 32576,
+          "avg_steps": 1059.625
+        }
+      },
+      {
+        "stage": "6. Final Agent A (8-blk + Repair + Endgame DP)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.40625,
+          "greedy_won": true,
+          "greedy_hp": 19093,
+          "mean_win_hp": 21689.46153846154,
+          "expected_hp": 8811.3,
+          "best_graph_hp": 43291,
+          "best_grid_0hp": 33351,
+          "avg_steps": 1077.375
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.46875,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 28883.066666666666,
+          "expected_hp": 13538.9,
+          "best_graph_hp": 41926,
+          "best_grid_0hp": 32122,
+          "avg_steps": 1076.0625
+        }
+      }
+    ],
+    "final_agent_b": {
+      "n_games": 32,
+      "win_rate": 0.40625,
+      "greedy_won": true,
+      "greedy_hp": 19093,
+      "mean_win_hp": 21689.46153846154,
+      "expected_hp": 8811.3,
+      "best_graph_hp": 43291,
+      "best_grid_0hp": 33351,
+      "avg_steps": 1077.375
+    },
+    "final_agent_a": {
+      "n_games": 32,
+      "win_rate": 0.46875,
+      "greedy_won": false,
+      "greedy_hp": 0,
+      "mean_win_hp": 28883.066666666666,
+      "expected_hp": 13538.9,
+      "best_graph_hp": 41926,
+      "best_grid_0hp": 32122,
+      "avg_steps": 1076.0625
+    }
+  },
+  "sage": {
+    "emblem": "sage",
+    "elapsed_secs": 534.0,
+    "teacher_mean_hp": 17502178.5,
+    "teacher_best_hp": 18472862,
+    "elite_top_hp": 23277239,
+    "ppo1_best_rollout_hp": 20957242,
+    "ppo2_best_rollout_hp": 23277239,
+    "total_ppo_games": 1539,
+    "total_ppo_env_steps": 1241835,
+    "stages": [
+      {
+        "stage": "0. Random Init (4-blk, 1.91M)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 45.15625
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.0,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 0.0,
+          "expected_hp": 0.0,
+          "best_graph_hp": 0,
+          "best_grid_0hp": 0,
+          "avg_steps": 37.53125
+        }
+      },
+      {
+        "stage": "1. BC 1 (4-blk, 1.91M)",
+        "metrics": {
+          "train_ce": 0.0754,
+          "train_acc": 0.9721,
+          "val_ce": 0.0764,
+          "val_acc": 0.972,
+          "entropy": 0.0809
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.46875,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 10668062.733333332,
+          "expected_hp": 5000654.4,
+          "best_graph_hp": 16895727,
+          "best_grid_0hp": 16881537,
+          "avg_steps": 930.53125
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.375,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 8876305.416666666,
+          "expected_hp": 3328614.5,
+          "best_graph_hp": 14113631,
+          "best_grid_0hp": 13667782,
+          "avg_steps": 978.09375
+        }
+      },
+      {
+        "stage": "3. Critic Warmup + PPO 1 (4-blk)",
+        "metrics": {
+          "init_huber": 0.0071,
+          "best_huber": 0.0019,
+          "actor_hash": "b4a8aed7cc97f6a0",
+          "total_games": 770,
+          "total_env_steps": 497083,
+          "best_rollout_max_hp": 20957242,
+          "best_expected_hp": 4585000.8
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.53125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 11242114.823529411,
+          "expected_hp": 5972373.5,
+          "best_graph_hp": 16230991,
+          "best_grid_0hp": 13511646,
+          "avg_steps": 1085.21875
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.71875,
+          "greedy_won": true,
+          "greedy_hp": 18485723,
+          "mean_win_hp": 13223720.608695652,
+          "expected_hp": 9504549.2,
+          "best_graph_hp": 18485723,
+          "best_grid_0hp": 18471713,
+          "avg_steps": 1054.0625
+        }
+      },
+      {
+        "stage": "4-5a. Net2Net 8-blk + Elite BC 2",
+        "metrics": {
+          "train_ce": 0.0746,
+          "train_acc": 0.9724,
+          "val_ce": 0.0799,
+          "val_acc": 0.9687,
+          "entropy": 0.0826,
+          "net2net_diff": 0.0
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.59375,
+          "greedy_won": true,
+          "greedy_hp": 17445587,
+          "mean_win_hp": 13695866.631578946,
+          "expected_hp": 8131920.8,
+          "best_graph_hp": 19069771,
+          "best_grid_0hp": 19055181,
+          "avg_steps": 1090.21875
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.71875,
+          "greedy_won": true,
+          "greedy_hp": 12138267,
+          "mean_win_hp": 15051026.56521739,
+          "expected_hp": 10817925.3,
+          "best_graph_hp": 17838446,
+          "best_grid_0hp": 17822512,
+          "avg_steps": 1031.65625
+        }
+      },
+      {
+        "stage": "5b. PPO 2 (8-blk, 3.69M, Pure Neural Agent B)",
+        "metrics": {
+          "init_huber": 0.0045,
+          "best_huber": 0.0027,
+          "actor_hash": "201c9ec9a4474974",
+          "total_games": 769,
+          "total_env_steps": 744752,
+          "best_rollout_max_hp": 23277239,
+          "best_expected_hp": 7722667.0
+        },
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.78125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 11808147.44,
+          "expected_hp": 9225115.2,
+          "best_graph_hp": 16111927,
+          "best_grid_0hp": 16096057,
+          "avg_steps": 1125.125
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.875,
+          "greedy_won": true,
+          "greedy_hp": 12393109,
+          "mean_win_hp": 12913940.857142856,
+          "expected_hp": 11299698.2,
+          "best_graph_hp": 19875216,
+          "best_grid_0hp": 18897682,
+          "avg_steps": 1073.84375
+        }
+      },
+      {
+        "stage": "6. Final Agent A (8-blk + Repair + Endgame DP)",
+        "agent_b": {
+          "n_games": 32,
+          "win_rate": 0.78125,
+          "greedy_won": false,
+          "greedy_hp": 0,
+          "mean_win_hp": 11808147.44,
+          "expected_hp": 9225115.2,
+          "best_graph_hp": 16111927,
+          "best_grid_0hp": 16096057,
+          "avg_steps": 1125.125
+        },
+        "agent_a": {
+          "n_games": 32,
+          "win_rate": 0.65625,
+          "greedy_won": true,
+          "greedy_hp": 12393109,
+          "mean_win_hp": 12613283.142857144,
+          "expected_hp": 8277467.1,
+          "best_graph_hp": 18530815,
+          "best_grid_0hp": 18440441,
+          "avg_steps": 1078.9375
+        }
+      }
+    ],
+    "final_agent_b": {
+      "n_games": 32,
+      "win_rate": 0.78125,
+      "greedy_won": false,
+      "greedy_hp": 0,
+      "mean_win_hp": 11808147.44,
+      "expected_hp": 9225115.2,
+      "best_graph_hp": 16111927,
+      "best_grid_0hp": 16096057,
+      "avg_steps": 1125.125
+    },
+    "final_agent_a": {
+      "n_games": 32,
+      "win_rate": 0.65625,
+      "greedy_won": true,
+      "greedy_hp": 12393109,
+      "mean_win_hp": 12613283.142857144,
+      "expected_hp": 8277467.1,
+      "best_graph_hp": 18530815,
+      "best_grid_0hp": 18440441,
+      "avg_steps": 1078.9375
+    }
+  }
+}
