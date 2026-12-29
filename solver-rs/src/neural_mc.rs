@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use crate::combat::{CombatEngine, PROOF_BRAVE};
+use crate::combat::{CombatEngine, PROOF_BRAVE, PROOF_SAGE};
 use crate::data::WorldData;
 use crate::graph::WorldGraph;
 use crate::graph_opt::{solve_graph_with_policy, GraphAct, GraphGenome};
@@ -95,7 +95,7 @@ impl NeuralPolicy {
         let mut s = String::with_capacity(12000);
         s.push_str(&format!(
             "{{\"emblem\":\"{}\",\"bestHp\":{},\"paramCount\":{},\"l2Norm\":{:.4},\"featureImportance\":[",
-            if emblem == PROOF_BRAVE { "brave" } else { "tyrant" },
+            if emblem == PROOF_SAGE { "sage" } else if emblem == PROOF_BRAVE { "brave" } else { "tyrant" },
             best_hp,
             NN_PARAM_COUNT,
             self.l2_norm()
@@ -455,9 +455,11 @@ fn nrpa_search(
 pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
     let wg = Arc::new(WorldGraph::compile(&wd));
     let emblem = cfg.emblem;
-    let label = if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" };
-    let ename = if emblem == PROOF_BRAVE { "Brave (勇者之证)" } else { "Tyrant (霸者之证)" };
-    let base_genome = Arc::new(if emblem == PROOF_BRAVE {
+    let label = if emblem == PROOF_SAGE { "SAGE" } else if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" };
+    let ename = if emblem == PROOF_SAGE { "Sage (贤者之证)" } else if emblem == PROOF_BRAVE { "Brave (勇者之证)" } else { "Tyrant (霸者之证)" };
+    let base_genome = Arc::new(if emblem == PROOF_SAGE {
+        GraphGenome::default_sage()
+    } else if emblem == PROOF_BRAVE {
         GraphGenome::default_brave()
     } else {
         GraphGenome::default_tyrant()
@@ -482,7 +484,7 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
         let feats: Vec<String> = NODE_FEATURE_NAMES.iter().map(|n| format!("\"{}\"", n)).collect();
         emit_jsonl(&format!(
             "{{\"type\":\"init\",\"emblem\":\"{}\",\"params\":{},\"regions\":{},\"nodes\":{},\"milestones\":{},\"threads\":{},\"esGens\":{},\"nrpaIters\":{},\"baseHp\":{},\"features\":[{}]}}",
-            if emblem == PROOF_BRAVE { "brave" } else { "tyrant" },
+            if emblem == PROOF_SAGE { "sage" } else if emblem == PROOF_BRAVE { "brave" } else { "tyrant" },
             NN_PARAM_COUNT, wg.active_regions, wg.active_nodes, wg.milestones.len(),
             cfg.threads, cfg.es_gens, cfg.nrpa_iters, base_hp, feats.join(",")
         ));
@@ -500,6 +502,7 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
     let top_plans: Arc<Mutex<Vec<(i64, Vec<GraphAct>)>>> = Arc::new(Mutex::new(Vec::new()));
     let mut champ_es_hp = base_hp;
     let mut champ_es_nn = init_nn.clone();
+    let mut top_es_nns: Vec<(i64, NeuralPolicy)> = vec![(base_hp, init_nn.clone())];
     let mut cur_nn = init_nn;
     let mut m_adam = vec![0.0f32; NN_PARAM_COUNT];
     let mut v_adam = vec![0.0f32; NN_PARAM_COUNT];
@@ -536,7 +539,7 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
                 let mut ce = CombatEngine::new();
                 let mut rng = XorShift64(seed);
                 let mut dummy_rng = XorShift64(seed ^ 0x12345);
-                let mut results: Vec<(f32, f32, Vec<f32>, i64, Option<NeuralPolicy>)> = Vec::with_capacity(pairs_per_thread);
+                let mut results: Vec<(f64, f64, Vec<f32>, i64, Option<NeuralPolicy>)> = Vec::with_capacity(pairs_per_thread);
                 let mut wins = 0usize;
                 let mut win_hp_sum: i64 = 0;
                 let mut best_local_hp = i64::MIN / 2;
@@ -566,13 +569,13 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
                         best_local_hp = top_pair;
                         best_cand = Some(if f_pos >= f_neg { nn_pos } else { nn_neg });
                     }
-                    results.push((f_pos as f32, f_neg as f32, eps, top_pair, best_cand));
+                    results.push((f_pos as f64, f_neg as f64, eps, top_pair, best_cand));
                 }
                 (results, wins, win_hp_sum)
             }));
         }
 
-        let mut all_pairs: Vec<(f32, f32, Vec<f32>)> = Vec::with_capacity(cfg.threads * pairs_per_thread);
+        let mut all_pairs: Vec<(f64, f64, Vec<f32>)> = Vec::with_capacity(cfg.threads * pairs_per_thread);
         let mut gen_wins = 0usize;
         let mut gen_win_hp_sum: i64 = 0;
         let mut gen_best_hp = i64::MIN / 2;
@@ -584,8 +587,15 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
             gen_win_hp_sum += whp;
             for (fp, fn_, eps, top_p, cand_nn) in res {
                 if top_p > gen_best_hp { gen_best_hp = top_p; }
-                if top_p > champ_es_hp {
-                    if let Some(cnn) = cand_nn {
+                if let Some(cnn) = cand_nn {
+                    if top_p > 0 && (top_es_nns.len() < 6 || top_p > top_es_nns.last().unwrap().0) {
+                        if !top_es_nns.iter().any(|x| x.0 == top_p) {
+                            top_es_nns.push((top_p, cnn.clone()));
+                            top_es_nns.sort_by(|a, b| b.0.cmp(&a.0));
+                            top_es_nns.truncate(6);
+                        }
+                    }
+                    if top_p > champ_es_hp {
                         champ_es_hp = top_p;
                         champ_es_nn = cnn;
                         if !cfg.jsonl {
@@ -602,7 +612,7 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
 
         // Centered rank-normalized ES gradient + Adam update
         let m_pairs = all_pairs.len();
-        let mut ranked: Vec<(f32, usize)> = Vec::with_capacity(m_pairs * 2);
+        let mut ranked: Vec<(f64, usize)> = Vec::with_capacity(m_pairs * 2);
         for (idx, (fp, fn_, _)) in all_pairs.iter().enumerate() {
             ranked.push((*fp, idx * 2));
             ranked.push((*fn_, idx * 2 + 1));
@@ -666,16 +676,28 @@ pub fn run_neural_mc_optimize(wd: Arc<WorldData>, cfg: NeuralMcConfig) {
         }
     }
 
-    // Record Stage 1 champion plan
+    // Record Top-6 Stage 1 Neural champions so ES-only runs always have multiple backups for exact 0-HP Grid Materialization!
     {
         let mut ce = CombatEngine::new();
         let mut r = XorShift64(42);
-        let mut ctx = PolicyContext::new(Some(&champ_es_nn), None, 1.0, &mut r, false);
-        if let Ok(st) = solve_graph_with_policy(&wd, &wg, &mut ce, &base_genome, true, Some(&mut ctx)) {
-            if st.won {
-                top_plans.lock().unwrap().push((st.hp, st.actions));
+        let mut tp = top_plans.lock().unwrap();
+        for (_, ref nn_cand) in &top_es_nns {
+            let mut ctx = PolicyContext::new(Some(nn_cand), None, 1.0, &mut r, false);
+            if let Ok(st) = solve_graph_with_policy(&wd, &wg, &mut ce, &base_genome, true, Some(&mut ctx)) {
+                if st.won && !tp.iter().any(|x| x.0 == st.hp) {
+                    tp.push((st.hp, st.actions));
+                }
             }
         }
+        // Also ensure final champ_es_nn is included
+        let mut ctx = PolicyContext::new(Some(&champ_es_nn), None, 1.0, &mut r, false);
+        if let Ok(st) = solve_graph_with_policy(&wd, &wg, &mut ce, &base_genome, true, Some(&mut ctx)) {
+            if st.won && !tp.iter().any(|x| x.0 == st.hp) {
+                tp.push((st.hp, st.actions));
+            }
+        }
+        tp.sort_by(|a, b| b.0.cmp(&a.0));
+        tp.truncate(10);
     }
 
     // =========================================================================

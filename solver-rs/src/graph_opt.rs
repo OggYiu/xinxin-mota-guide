@@ -106,6 +106,37 @@ impl GraphGenome {
         g
     }
 
+    pub fn default_sage() -> Self {
+        let mut g = Self::default_brave();
+        g.emblem = PROOF_SAGE;
+        // Keep ATK strictly controlled so Sage Lv3 heals massive HP across every tier
+        // (soldier<=560, magicDragon<=668, redKnight<=677, whiteGhost<=753, redSwordsman<=770,
+        //  redGuard<=860, E336<=931, poisonBat<=950, poisonZombie<=951, redKing<=980, darkKnight<=1030)!
+        g.p1_atk_target = 235; g.p1_def_target = 250; g.p1_hp_min = 320; g.p1_max_lv = 4;
+        g.pre_b14_atk = 520; g.pre_b14_def = 622;
+        g.pre_b18_atk = 762; g.pre_b18_def = 915;
+        g.late_atk_cap = 931;
+        g.late_def_goal = 1465;
+        g.use_b7f_lv_post35 = true;
+        g.max_b7f_lv_post35 = 24;
+        g.buy_amulet = false;
+        g.buy_shield4 = true;
+        g.buy_shoes = false;
+        g.open_mota6_atk = false;
+        g.open_mota6_def = true;
+        g.skip_mota10 = false;
+        g.mota10_before_mota9 = false;
+        g.roi_thresh = 8;
+        g.late_hp_cushion = 250;
+        g.sell_rk_early = 2;
+        g.buy_m4_hp = false;
+        g.buy_m5_atk = false;
+        g.atk_weight_mid = 8;
+        g.dmg_limit_mult = 20;
+        g.knife_mode = 0;
+        g
+    }
+
     pub fn mutate(&self, rng: &mut XorShift64, temp: f64) -> Self {
         let mut g = self.clone();
         let n = if temp > 0.65 { 4 } else if temp > 0.3 { 2 } else { 1 };
@@ -581,10 +612,39 @@ pub fn solve_graph_with_policy(
     mut policy: Option<&mut PolicyContext<'_>>,
 ) -> Result<GraphState, u8> {
     let mut s = GraphState::new(wg, record);
+    let is_sage = g.emblem == PROOF_SAGE;
     let e_bad_p = wd.enemy_idx("badPrincess");
     let e_bad_h = wd.enemy_idx("badHero");
     let e_sr = wd.enemy_idx("steelRock") as u8;
     let e_vamp = wd.enemy_idx("vamp");
+    let e_e336 = wd.enemy_idx("E336") as u8;
+    let e_soldier = wd.enemy_idx("soldier") as u8;
+    let e_mdrag = wd.enemy_idx("magicDragon") as u8;
+    let e_rknight = wd.enemy_idx("redKnight") as u8;
+    let e_wghost = wd.enemy_idx("whiteGhost") as u8;
+    let e_rsword = wd.enemy_idx("redSwordsman") as u8;
+    let e_rguard = wd.enemy_idx("redGuard") as u8;
+    let e_pbat = wd.enemy_idx("poisonBat") as u8;
+    let e_pzomb = wd.enemy_idx("poisonZombie") as u8;
+    let e_dknight = wd.enemy_idx("darkKnight") as u8;
+
+    // Pre-index all Sage Lv3 mega-healer nodes once per solve (~0.002 ms) for O(1) global tier-cap tracking!
+    let mut sage_healer_nodes: Vec<(u16, u8, i32, i32)> = Vec::new(); // (nid, eid, cap_e, e_atk)
+    if is_sage {
+        for n in &wg.nodes {
+            if n.pruned { continue; }
+            if let NodeKind::Enemy { eid, .. } = n.kind {
+                if eid == e_soldier || eid == e_mdrag || eid == e_rknight || eid == e_wghost
+                    || eid == e_rsword || eid == e_rguard || eid == e_e336
+                    || eid == e_pbat || eid == e_pzomb || eid == e_dknight
+                {
+                    let e = wd.enemies[eid as usize];
+                    let cap_e = if eid == e_e336 { 931 } else { e.def };
+                    sage_healer_nodes.push((n.id, eid, cap_e, e.atk));
+                }
+            }
+        }
+    }
 
     // Pre-find MOTA5 emblem & blueDoors so we never open the wrong emblem corridor!
     let wrong_mota5 = |nid: u16| -> bool {
@@ -626,7 +686,9 @@ pub fn solve_graph_with_policy(
                             let (d, mon, ex) = s.calc_chain_dmg(wd, ce, eid, rebirth1, rebirth2);
                             if d == UNBREAKABLE { continue; }
                             let walk_est = if nf == last_poison_floor { 35 } else { 95 };
-                            let max_ok = if s.def >= 1150 { ((mon + ex) * g.roi_thresh) / 10 + 180 } else { 320 };
+                            let max_ok = if is_sage && s.proof_lv == 3 && d < -5000 { 0 }
+                                else if s.def >= 1150 { ((mon + ex) * g.roi_thresh) / 10 + 180 }
+                                else { 320 };
                             if d <= max_ok && (d as i64) + (walk_est as i64) + 320 < s.hp {
                                 let sort_k = d + if nf == last_poison_floor { 0 } else { 180 };
                                 if best_chain.map_or(true, |b| sort_k < b.1) {
@@ -673,6 +735,78 @@ pub fn solve_graph_with_policy(
         let m10_esc_yd = wg.cell_to_node[pack_cell(wd.f_main10, 4, 7)];
         let m10_esc_top = wg.cell_to_node[pack_cell(wd.f_main10, 5, 2)];
         let trapped_main10 = s.is_reg_unlocked(wg.region_main10_drop) && !s.is_node_opened(m10_esc_top);
+
+        // Dynamic Sage Lv3 Healing-Ladder Ceiling:
+        // Scans both frontier AND remaining global mega-healers so Sage NEVER overshoots ATK past
+        // soldier(560) -> magicDragon(668)/redKnight(677) -> whiteGhost(753) -> redSwordsman(770)
+        // -> redGuard(860) -> E336(931)/poisonBat(950)/poisonZombie(951) -> darkKnight(1030)!
+        let mut sage_atk_cap: i32 = 1198;
+        let mut sage_need_def: i32 = 0;
+        let mut sage_def_cap: i32 = 1503;
+        let mut sage_has_soldier_fr = false;
+        let mut sage_has_golden_now = false;
+        if is_sage {
+            let mut rem_cnt = [0u16; 10];
+            for &(nid, eid, cap_e, e_atk) in &sage_healer_nodes {
+                if s.is_node_opened(nid) { continue; }
+                let idx = if eid == e_soldier { 0 }
+                    else if eid == e_mdrag { 1 }
+                    else if eid == e_rknight { 2 }
+                    else if eid == e_wghost { 3 }
+                    else if eid == e_rsword { 4 }
+                    else if eid == e_rguard { 5 }
+                    else if eid == e_e336 { 6 }
+                    else if eid == e_pbat { 7 }
+                    else if eid == e_pzomb { 8 }
+                    else { 9 };
+                rem_cnt[idx] += 1;
+                if s.proof_lv == 3 && s.is_node_frontier(nid) && s.atk <= cap_e {
+                    if eid == e_soldier { sage_has_soldier_fr = true; }
+                    let dc_cap = e_atk + s.dc;
+                    if s.def <= dc_cap {
+                        if cap_e < sage_atk_cap {
+                            sage_atk_cap = cap_e;
+                            sage_need_def = e_atk;
+                            sage_def_cap = dc_cap;
+                        } else if cap_e == sage_atk_cap && dc_cap < sage_def_cap {
+                            sage_need_def = e_atk;
+                            sage_def_cap = dc_cap;
+                        }
+                    }
+                    if s.def >= e_atk && s.def <= dc_cap {
+                        let d = s.calc_enemy_dmg(wd, ce, eid as usize);
+                        if d < -1500 && (wd.enemies[eid as usize].sp_mask & ((1u64 << 12) | (1u64 << 13))) == 0 {
+                            sage_has_golden_now = true;
+                        }
+                    }
+                }
+            }
+            // Enforce global ATK caps while major unharvested healer tiers remain across base10..base24!
+            // (DEF cap is enforced per-frontier above so we NEVER stall LV/DEF on distant floors!)
+            let tier_specs: [(usize, u16, i32, i32); 10] = [
+                (0, 6, 560, 602),  // soldier
+                (2, 5, 677, 737),  // redKnight
+                (3, 2, 753, 802),  // whiteGhost (+68k x 28 = +1.66M!)
+                (1, 1, 668, 891),  // magicDragon (+62k!)
+                (4, 1, 770, 894),  // redSwordsman (+205k x 20 = +3.5M!!)
+                (5, 3, 860, 651),  // redGuard
+                (7, 1, 950, 971),  // poisonBat (+120k x 12 = +1.33M!!)
+                (8, 1, 951, 1083), // poisonZombie (+75k x 10 = +720k!!)
+                (9, 1, 1030, 1118),// darkKnight (+67k x 8 = +515k!!)
+                (6, 1, 931, 1400), // E336 (+182k!)
+            ];
+            for &(ti, min_rem, cap_e, need_d) in &tier_specs {
+                if rem_cnt[ti] >= min_rem && s.atk <= cap_e {
+                    if cap_e < sage_atk_cap {
+                        sage_atk_cap = cap_e;
+                    }
+                    if s.proof_lv == 3 && sage_need_def == 0 && s.def <= need_d + s.dc {
+                        sage_need_def = need_d;
+                    }
+                    break;
+                }
+            }
+        }
 
         // Step A: Execute ALL strictly-free / zero-cost / instant-trigger frontier actions in O(1)!
         let mut did_free = false;
@@ -831,13 +965,17 @@ pub fn solve_graph_with_policy(
                             }
                         }
                         SpecialEvent::PortalBase17Mota7 => {
-                            // base17 (11,11): sword4 (+40 ATK, +40 ac) + portal to MOTA7!
-                            s.atk += wd.values.sword[3];
-                            s.ac += 40;
-                            s.unlock_region(wg, wg.region_mota7);
-                            s.mark_node_opened(wg, nid, true);
-                            s.push(GraphAct::OpenNode(nid));
-                            did_free = true;
+                            // For Sage: hold sword4 (+40 ATK) only if it would overshoot active soldier (560) tier!
+                            let hold_s4 = is_sage && s.proof_lv == 3 && sage_has_soldier_fr && s.atk <= 560 && s.atk + wd.values.sword[3] > 560;
+                            if !hold_s4 {
+                                // base17 (11,11): sword4 (+40 ATK, +40 ac) + portal to MOTA7!
+                                s.atk += wd.values.sword[3];
+                                s.ac += 40;
+                                s.unlock_region(wg, wg.region_mota7);
+                                s.mark_node_opened(wg, nid, true);
+                                s.push(GraphAct::OpenNode(nid));
+                                did_free = true;
+                            }
                         }
                         SpecialEvent::PortalBase22Mota9 if s.gk >= 1 => {
                             // base22 (11,1) is the 4th greenDoor -> MOTA9!
@@ -847,7 +985,7 @@ pub fn solve_graph_with_policy(
                             s.push(GraphAct::OpenNode(nid));
                             did_free = true;
                         }
-                        SpecialEvent::PortalMain10Mota10 if !g.skip_mota10 && s.flag_10f => {
+                        SpecialEvent::PortalMain10Mota10 if !g.skip_mota10 && s.flag_10f && (!is_sage || s.ac >= 150) => {
                             // main10 (1,1) is a keyDoor -> flower -> MOTA10!
                             if s.ensure_kd(1) && s.ensure_yk(1) {
                                 s.kd -= 1; s.yk -= 1;
@@ -933,8 +1071,13 @@ pub fn solve_graph_with_policy(
                         // Never auto-fight weak enemies (save weakWine!)
                         if (e.sp_mask & (1u64 << 13)) != 0 { continue; }
                         // Always preserve steelRock for knifing until i337 is unlocked!
+                        // For Sage: knife base20(4,8..10) (+6 RedKeys = $3000!) + base21(11,7) + base22(10,7); kill base22(11,9) at ATK>=891!
                         if eid == e_sr && !s.i337 {
-                            if s.kn > 0 && g.knife_mode == 0 {
+                            let (sf, sx, sy) = unpack_cell(wg.nodes[nid as usize].cell as usize);
+                            let is_std_sr = (sf == wd.f_base20 && sx == 4 && sy >= 8 && sy <= 10)
+                                || (sf == wd.f_base21 && sx == 11 && sy == 7)
+                                || (sf == wd.f_base22 && sx == 11 && sy == 9);
+                            if s.kn > 0 && g.knife_mode == 0 && (!is_sage || is_std_sr) {
                                 s.kn -= 1;
                                 if s.kn == 0 { s.i337 = true; }
                                 s.money += 1; s.exp += 1;
@@ -945,8 +1088,9 @@ pub fn solve_graph_with_policy(
                             }
                             continue;
                         }
-                        // If we have knives and are late in base20..24 (or base25 portal reached), spend knives immediately so we NEVER run out of enemies before i337=1!
-                        if s.kn > 0 && !s.i337 && (b25_now || (g.knife_mode == 0 && e.money <= 60)) && phase >= 4 {
+                        // If we have knives and base25 portal is reached (or non-Sage cheap knife_mode==0), spend knives so we unlock i337!
+                        // For Sage: ALWAYS save all 5 knives for the mandatory base20..base22 steelRocks until base25 is reached!
+                        if s.kn > 0 && !s.i337 && (b25_now || (!is_sage && g.knife_mode == 0 && e.money <= 60)) && phase >= 4 {
                             s.kn -= 1;
                             if s.kn == 0 { s.i337 = true; }
                             s.money += 1; s.exp += 1;
@@ -957,7 +1101,27 @@ pub fn solve_graph_with_policy(
                             continue;
                         }
                         let (dmg, mon, ex) = s.calc_chain_dmg(wd, ce, eid, rebirth1, rebirth2);
-                        if dmg == 0 && (e.sp_mask & (1u64 << 12)) == 0 {
+                        let is_p_e = (e.sp_mask & (1u64 << 12)) != 0;
+                        // For Sage: NEVER auto-kill future Lv3 mega-healers before proof_lv==3;
+                        // once proof_lv==3, IMMEDIATELY auto-harvest golden peak heals (dmg < -1000 && def >= e.atk)!
+                        if is_sage {
+                            if s.proof_lv < 3 && e.def >= 550 { continue; }
+                            if s.proof_lv == 3 && !is_p_e && dmg < -1000 && (s.def >= e.atk || s.atk > e.def) {
+                                s.hp -= dmg as i64; // dmg < 0 => HEALS HP!
+                                s.money += mon; s.exp += ex;
+                                s.aud_en_gold += mon; s.aud_en_exp += ex;
+                                if door_tag > 0 { s.door_cnt[door_tag as usize] += 1; }
+                                s.mark_node_opened(wg, nid, true);
+                                s.push(GraphAct::OpenNode(nid));
+                                did_free = true;
+                                continue;
+                            }
+                            if s.proof_lv == 3 && e.def >= 550 && s.atk <= e.def && s.def < e.atk {
+                                continue; // hold until DEF reaches e.atk for full Sage Lv3 healing!
+                            }
+                        }
+                        if dmg <= 0 && !is_p_e {
+                            s.hp -= dmg as i64;
                             s.money += mon; s.exp += ex;
                             s.aud_en_gold += mon; s.aud_en_exp += ex;
                             if door_tag > 0 { s.door_cnt[door_tag as usize] += 1; }
@@ -1002,7 +1166,11 @@ pub fn solve_graph_with_policy(
             if phase == 1 && s.has_shop(SHOP_7F) && s.lv < g.p1_max_lv && s.exp >= 70 {
                 did_shop = s.shop_buy(SHOP_7F, 0);
             } else if s.has_shop(SHOP_B7F) {
-                let atk_room = g.emblem == PROOF_TYRANT || s.atk < (if s.ac >= 150 { g.late_atk_cap + 50 } else { g.late_atk_cap });
+                let atk_room = g.emblem == PROOF_TYRANT
+                    || (if is_sage {
+                        if s.ac >= 150 { s.atk + 10 <= 1052 && s.def + 10 <= 1503 }
+                        else { s.atk + 10 <= sage_atk_cap.min(g.late_atk_cap) && (s.proof_lv < 3 || s.def < sage_need_def || s.def + 10 <= sage_def_cap) }
+                    } else { s.atk < (if s.ac >= 150 { g.late_atk_cap + 50 } else { g.late_atk_cap }) });
                 let want_lv = s.lv < 35 || (g.use_b7f_lv_post35 && atk_room && s.b7f_lv_post35 < g.max_b7f_lv_post35);
                 if want_lv && s.exp >= 190 + exp_res {
                     if s.shop_buy(SHOP_B7F, 0) {
@@ -1013,7 +1181,16 @@ pub fn solve_graph_with_policy(
                     if s.has_shop(SHOP_7F) && s.exp >= 70 + exp_res {
                         did_shop = s.shop_buy(SHOP_7F, 0);
                     }
-                } else if s.lv >= 35 && !want_lv && s.def < g.late_def_goal && s.exp >= 50 + exp_res {
+                } else if s.lv >= 35 && !want_lv && s.def + 5 <= (if is_sage {
+                    sage_def_cap.min(
+                        if s.atk < 753 { 815 }
+                        else if s.atk < 771 { 908 }
+                        else if s.atk < 851 { 982 }
+                        else if s.atk < 891 { 1094 }
+                        else if s.ac < 150 { 1400 }
+                        else { 1465 }
+                    )
+                } else { g.late_def_goal }) && s.exp >= 50 + exp_res {
                     did_shop = s.shop_buy(SHOP_B7F, 2);
                 }
             }
@@ -1057,21 +1234,83 @@ pub fn solve_graph_with_policy(
                     did_shop = s.buy_stat_cheapest(0, gold_res);
                     if did_shop { s.hp_by_phase[phase as usize] += 1; }
                 } else if !hold_for_x4 {
-                    let a_cap = match phase {
+                    let a_cap_raw = match phase {
                         1 => g.p1_atk_target,
-                        2 => 380,
+                        2 => if is_sage { 340 } else { 380 },
                         3 => g.pre_b14_atk,
                         4 => if s.proof_lv >= 3 { g.late_atk_cap } else { g.pre_b18_atk },
-                        _ => if s.ac >= 150 { g.late_atk_cap + 50 } else { g.late_atk_cap },
+                        _ => if s.ac >= 150 { (g.late_atk_cap + 50).max(1052) } else { g.late_atk_cap },
                     };
-                    let d_cap = match phase {
+                    let a_cap = if is_sage && s.proof_lv == 3 {
+                        if s.ac >= 150 { 1052 } else { a_cap_raw.min(sage_atk_cap) }
+                    } else {
+                        a_cap_raw
+                    };
+                    let d_cap_raw = match phase {
                         1 => g.p1_def_target,
                         2 => 440,
                         3 => g.pre_b14_def,
-                        4 => if s.proof_lv >= 3 { g.late_def_goal } else { g.pre_b18_def.min(g.late_def_goal) },
-                        _ => g.late_def_goal,
+                        4 => if is_sage && s.proof_lv >= 3 {
+                            if s.atk < 753 { 815 }
+                            else if s.atk < 771 { 908 }
+                            else if s.atk < 851 { 982 }
+                            else if s.atk < 891 { 1094 }
+                            else { 1300 }
+                        } else if s.proof_lv >= 3 {
+                            g.pre_b18_def.max(sage_need_def).min(g.late_def_goal)
+                        } else {
+                            g.pre_b18_def.min(g.late_def_goal)
+                        },
+                        _ => if is_sage {
+                            if s.atk < 753 { 815 }
+                            else if s.atk < 771 { 908 }
+                            else if s.atk < 851 { 982 }
+                            else if s.atk < 891 { 1094 }
+                            else if s.ac < 150 { 1260 }
+                            else { 1300 }
+                        } else {
+                            g.late_def_goal
+                        },
                     };
-                    if s.atk < a_cap || s.def < d_cap {
+                    let d_cap = if is_sage && s.proof_lv == 3 {
+                        d_cap_raw.min(sage_def_cap)
+                    } else {
+                        d_cap_raw
+                    };
+                    // Check if Sage has ANY frontier healer that needs more ATK just to deal 1 dmg/hit (s.atk + s.ac < e.def)!
+                    let mut sage_need_atk_break = false;
+                    if is_sage && s.proof_lv == 3 {
+                        let mut any_breakable_fr = false;
+                        let mut any_unbreak_fr = false;
+                        for w in 0..NODE_WORDS {
+                            let mut bits = s.frontier_node[w];
+                            while bits != 0 {
+                                let tz = bits.trailing_zeros() as usize;
+                                bits &= bits - 1;
+                                let nid = (w * 64 + tz) as u16;
+                                if let NodeKind::Enemy { eid, .. } = wg.nodes[nid as usize].kind {
+                                    if eid == e_sr && s.kn > 0 { continue; }
+                                    let d = s.calc_enemy_dmg(wd, ce, eid as usize);
+                                    if d == UNBREAKABLE { any_unbreak_fr = true; }
+                                    else if d <= 2000 { any_breakable_fr = true; }
+                                }
+                            }
+                        }
+                        if any_unbreak_fr && !any_breakable_fr {
+                            sage_need_atk_break = true;
+                        }
+                    }
+                    // For Sage Lv3: respect exact (e.atk <= DEF <= e.atk + dc) healing ceiling!
+                    if is_sage && s.proof_lv == 3 && (sage_need_atk_break || (s.ac >= 150 && s.atk < 1052)) {
+                        did_shop = s.buy_stat_cheapest(1, gold_res);
+                    } else if is_sage && s.proof_lv == 3 && sage_need_def > 0 && s.def < sage_need_def.min(d_cap) {
+                        // Buy +3 DEF at 3F if +6 DEF at B5F would overshoot sage_def_cap!
+                        if s.def + 6 > sage_def_cap && s.has_shop(SHOP_3F) && s.money >= 20 + s.t3 + gold_res {
+                            did_shop = s.shop_buy(SHOP_3F, 2);
+                        } else {
+                            did_shop = s.buy_stat_cheapest(2, gold_res);
+                        }
+                    } else if s.atk < a_cap || (s.def + 3 <= d_cap && (!is_sage || s.proof_lv < 3 || s.def < sage_need_def)) {
                         // Collect up to 8 frontier enemies (always prioritizing bosses + cheapest non-zero blockers!)
                         let mut f_en: [(usize, i32); 8] = [(0, i32::MAX); 8];
                         let mut nf = 0usize;
@@ -1136,14 +1375,17 @@ pub fn solve_graph_with_policy(
                             let step_hp = if s.has_shop(SHOP_B5F) { 800 } else { 500 };
                             s.atk += step_st; let da = cur_d.saturating_sub(s.calc_enemy_dmg(wd, ce, best_e)); s.atk -= step_st;
                             s.def += step_st; let dd = cur_d.saturating_sub(s.calc_enemy_dmg(wd, ce, best_e)); s.def -= step_st;
-                            if step_hp >= da && step_hp >= dd { 0 } else if da >= dd { 1 } else { 2 }
-                        } else if phase == 5 && s.ac < 150 && s.atk < 965 && s.atk < a_cap {
+                            if step_hp >= da && step_hp >= dd { 0 } else if da >= dd && (!is_sage || s.atk + step_st <= a_cap) { 1 } else { 2 }
+                        } else if phase == 5 && s.ac < 150 && s.atk < (if is_sage { 931 } else { 965 }) && s.atk < a_cap {
                             // Break E336 (def=930) & blackMagician (def=920) & steelRock (A+ac>990)!
                             1
                         } else if phase == 5 && s.ac >= 150 && s.atk < 1052 {
                             // Guarantee A + ac > 1200 so Vamp (def=1200) is ALWAYS breakable!
                             1
                         } else if s.atk >= a_cap {
+                            2
+                        } else if is_sage && s.proof_lv == 3 && s.def < d_cap && !sage_need_atk_break && s.atk + s.ac >= sage_atk_cap {
+                            // Sage already deals 1 dmg/hit to current tier -> buy DEF ONLY!
                             2
                         } else if s.def >= d_cap {
                             1
@@ -1298,8 +1540,13 @@ pub fn solve_graph_with_policy(
                         NodeKind::Enemy { eid, .. } => (wd.enemies[eid as usize].sp_mask & ((1u64 << 12) | (1u64 << 13))) != 0,
                         _ => false,
                     };
+                    let signed_dmg_feat = if live_dmg >= 0 {
+                        ((1.0 + live_dmg as f32).ln()) * 0.12
+                    } else {
+                        -((1.0 + (-live_dmg) as f32).ln()) * 0.15
+                    };
                     let feat: [f32; NODE_IN] = [
-                        ((1.0 + live_dmg.max(0) as f32).ln()) * 0.12,
+                        signed_dmg_feat,
                         (live_dmg.max(0) as f32 / (s.hp.max(1) as f32)).min(2.0),
                         ((en_mon + en_ex * 2) as f32 / (live_dmg.max(0) as f32 + 25.0)).min(4.0),
                         (dom_v as f32 / 1500.0).min(3.0),
@@ -1376,7 +1623,8 @@ pub fn solve_graph_with_policy(
                                     else if n.dom_loot.yk > 0 { 50_000 }
                                     else if n.dom_regions == 0 { 10_000 }
                                     else { 0 };
-                                let sc = 860_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10;
+                                let sc = 860_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10
+                                    + if is_sage && n.dom_loot.agi > 0 { 85_000 } else { 0 };
                                 push_cand(nid, false, sc, 0, 0, 0);
                             }
                         }
@@ -1395,7 +1643,8 @@ pub fn solve_graph_with_policy(
                                     else if is_prog { 100_000 }
                                     else if n.dom_loot.rk > 0 || n.dom_loot.gk > 0 { 80_000 }
                                     else { 0 };
-                                let sc = 840_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10;
+                                let sc = 840_000 + prog_bonus + (dom_val - cost).clamp(-500, 3000) as i64 * 10
+                                    + if is_sage && n.dom_loot.agi > 0 { 85_000 } else { 0 };
                                 push_cand(nid, false, sc, 0, 0, 0);
                             }
                         }
@@ -1419,7 +1668,7 @@ pub fn solve_graph_with_policy(
                         } else if is_mota10 {
                             !g.skip_mota10 && (s.rk >= 2 || ny == 2)
                         } else if is_sh4 {
-                            g.buy_shield4 && (s.rk >= 3 || nx == 11)
+                            g.buy_shield4 && (!is_sage || s.atk >= 890) && (s.rk >= 3 || nx == 11)
                         } else if is_shoes {
                             g.buy_shoes && (s.rk >= 3 + reserve_rk || nx == 3)
                         } else if is_m6_def {
@@ -1427,7 +1676,9 @@ pub fn solve_graph_with_policy(
                         } else if is_m6_atk {
                             g.open_mota6_atk && s.rk > reserve_rk
                         } else if is_b14_r {
-                            g.emblem == PROOF_BRAVE || s.rk > reserve_rk
+                            g.emblem == PROOF_BRAVE || is_sage || s.rk > reserve_rk
+                        } else if is_sage && n.dom_loot.agi > 0 {
+                            true
                         } else if is_prog || n.dom_regions == 0 {
                             true
                         } else {
@@ -1435,7 +1686,15 @@ pub fn solve_graph_with_policy(
                             dom_val > 520 && (s.rk > reserve_rk || n.dom_loot.kn > 0 || n.dom_loot.ac > 0 || n.dom_loot.dc < 0)
                         };
                         if allow {
-                            let prio = if is_mota9 || is_mota10 || is_prog { 970_000 } else { 880_000 } + dom_val.min(5000) as i64;
+                            let mut prio = if is_mota9 || is_mota10 || is_prog { 970_000 } else { 880_000 } + dom_val.min(5000) as i64;
+                            if is_sage && s.proof_lv == 3 {
+                                if n.dom_loot.agi > 0 { prio += 45_000; }
+                                if is_mota9 && sage_atk_cap < 1030 && ny == 2 {
+                                    prio -= 400_000; // hold sword5 pickup (+50 ATK) until lower Sage healing tiers finish!
+                                } else if n.dom_loot.atk > 0 && s.atk + n.dom_loot.atk > sage_atk_cap {
+                                    prio -= 320_000; // don't overshoot active Sage Lv3 ATK ceiling!
+                                }
+                            }
                             push_cand(nid, false, prio, 0, 0, 0);
                         }
                     }
@@ -1477,12 +1736,12 @@ pub fn solve_graph_with_policy(
                             if s.hp > 150 && !m9_wait && !m10_wait {
                                 push_cand(nid, false, 830_000, lc, 0, 0);
                             }
-                        } else if n.on_main_spine && s.hp > 220 {
+                        } else if n.on_main_spine && s.hp > 280 {
                             // Cross spine lava (e.g. base15(3..5,1) -> shield4!) cleanly!
                             push_cand(nid, false, 825_000, lc, 0, 0);
-                        } else if s.hp > 150 && phase <= 3 {
+                        } else if s.hp > 280 && phase <= 3 {
                             push_cand(nid, false, 760_000, lc, 0, 0);
-                        } else if s.hp > 150 {
+                        } else if s.hp > 260 {
                             push_cand(nid, false, 650_000, lc, 0, 0);
                         }
                     }
@@ -1496,7 +1755,7 @@ pub fn solve_graph_with_policy(
                         if s.kn > 0 && !e.not_bomb {
                             let is_std_sr = eid == e_sr && ((nf == wd.f_base20 && nx == 4 && ny >= 8 && ny <= 10)
                                 || (nf == wd.f_base21 && nx == 11 && ny == 7)
-                                || (nf == wd.f_base22 && ((nx == 10 && ny == 7) || (nx == 11 && ny == 9))));
+                                || (nf == wd.f_base22 && (if is_sage { nx == 11 && ny == 9 } else { (nx == 10 && ny == 7) || (nx == 11 && ny == 9) })));
                             if is_std_sr && (g.knife_mode == 0 || dmg == UNBREAKABLE || dmg > 100) {
                                 push_cand(nid, true, 955_000, 0, 1, 1);
                             } else if g.knife_mode == 1 && (dmg == UNBREAKABLE || dmg > 900 || is_weak_m) && phase >= 4 {
@@ -1534,14 +1793,36 @@ pub fn solve_graph_with_policy(
                         }
 
                         // Priority score: ALWAYS fight cheapest-damage enemies first so stats snowball cleanly!
-                        // Progression/loot bonuses are bounded to ~50-150 HP equivalent (NEVER charge a 1200-dmg guard over a 30-dmg slime!)
-                        let mut sc: i64 = 700_000 - (dmg as i64) * 20 + ((mon + ex * 2) as i64) * 5;
+                        // For Sage Lv3: negative damage = MASSIVE HEALING! Harvest golden-window healers first,
+                        // and defer mega-healers whose DEF threshold hasn't been reached yet!
+                        let mut sc: i64 = if is_sage && dmg < 0 {
+                            let heal = (-dmg) as i64;
+                            let cap_e = if eid == e_e336 { 931 } else { e.def };
+                            if s.proof_lv == 3 && s.atk <= cap_e && s.def >= e.atk {
+                                960_000 + heal.min(300_000) * 3
+                            } else if s.proof_lv == 3 && e.def >= 550 && s.atk <= cap_e && s.def < e.atk {
+                                420_000 + heal.min(200_000) // hold until DEF >= e.atk!
+                            } else if s.proof_lv < 3 && e.def >= 550 {
+                                450_000 // hold for Sage Lv3!
+                            } else {
+                                710_000 + heal.min(100_000) * 2 + ((mon + ex * 2) as i64) * 5
+                            }
+                        } else {
+                            let mut base_sc = 700_000 - (dmg as i64) * 20 + ((mon + ex * 2) as i64) * 5;
+                            if is_sage && e.def >= 550 && (s.proof_lv < 3 || (s.atk <= e.def && s.def < e.atk)) {
+                                base_sc -= 260_000;
+                            }
+                            base_sc
+                        };
                         if unlocks_new { sc += 600; }
                         if n.on_shop_spine { sc += 1_600; }
                         if n.on_main_spine { sc += 800; }
                         if door_tag == 4 && phase >= 5 { sc += 12_000; }
                         else if door_tag > 0 { sc += 500; }
                         if n.is_leaf_branch { sc += (n.subtree_loot.approx_gold_value() as i64).min(400) * 2; }
+                        if is_sage && s.proof_lv == 3 && sage_has_golden_now && n.dom_loot.atk > 0 && s.atk + n.dom_loot.atk > sage_atk_cap {
+                            sc -= 280_000;
+                        }
                         // Defer magic enemies (base14/15 redWizard!) until magic_amulet is picked up on base16!
                         if g.buy_amulet && !s.amulet && (e.sp_mask & (1u64 << 30)) != 0 && dmg > 350 && phase == 3 {
                             sc -= 200_000;
@@ -1549,7 +1830,15 @@ pub fn solve_graph_with_policy(
                         // Clear MOTA9 (E336 -> sword5) & MOTA10 (blackMagician -> shield5) once damage is clean!
                         if e.not_bomb {
                             let boss_lim = if g.emblem == PROOF_TYRANT { 2200 } else { 2800 };
-                            if (nf == wd.f_mota9 || nf == wd.f_mota10) && dmg < boss_lim && (dmg as i64) < s.hp - 300 {
+                            if is_sage && nf == wd.f_mota9 && s.proof_lv == 3 {
+                                if s.def >= 1390 && s.atk <= 931 && dmg < -50_000 {
+                                    sc = 995_000 + (-dmg as i64); // JACKPOT E336 +182k heal!
+                                } else if s.def < 1390 {
+                                    sc -= 300_000; // wait for DEF >= 1400 before E336!
+                                }
+                            } else if is_sage && nf == wd.f_mota10 && (s.ac < 150 || s.def < 1350) {
+                                sc -= 350_000; // get sword5 & DEF>=1350 before blackMagician (avoid 221k hit!)
+                            } else if (nf == wd.f_mota9 || nf == wd.f_mota10) && dmg < boss_lim && (dmg as i64) < s.hp - 300 {
                                 let pref = if (nf == wd.f_mota10 && g.mota10_before_mota9) || (nf == wd.f_mota9 && !g.mota10_before_mota9) { 10_000 } else { 0 };
                                 sc = 890_000 + pref - (dmg as i64) * 5;
                             } else if nf == wd.f_mota10 && !g.mota10_before_mota9 && s.ac < 150 {
@@ -1560,12 +1849,14 @@ pub fn solve_graph_with_policy(
                                 sc -= 2_000;
                             }
                         }
-                        if is_b20_rk_ps && s.def >= 1000 && (ww_cnt > 3 || (b25_avail && ww_cnt > 0)) && dmg < 600 {
+                        if is_sage && s.proof_lv == 3 && (is_pois_m || is_weak_m) && dmg < -5000 && s.def >= e.atk {
+                            sc = 955_000 + (-dmg as i64).min(200_000) * 2; // trigger Sage mega-heal poison chain (+120k poisonBat / +75k poisonZombie)!
+                        } else if is_b20_rk_ps && s.def >= 1000 && (ww_cnt > 3 || (b25_avail && ww_cnt > 0)) && dmg < 600 {
                             sc = 790_000 - (dmg as i64) * 10; // harvest all 6x FREE $500 RedKeys on base20!
                         } else if is_weak_m {
                             sc -= 25_000;
                         }
-                        if is_pois_m { sc -= 6_000; }
+                        if is_pois_m && !(is_sage && s.proof_lv == 3 && dmg < -5000 && s.def >= e.atk) { sc -= 6_000; }
                         push_cand(nid, false, sc, dmg, mon, ex);
                     }
                 }
@@ -1671,6 +1962,11 @@ pub fn solve_graph_with_policy(
         let mut unstuck = false;
         let rk_keep = if phase <= 2 { g.sell_rk_early } else { reserve_rk };
         if !trapped_main10 && s.has_shop(SHOP_ACQ) && s.rk > rk_keep {
+            unstuck = s.shop_buy(SHOP_ACQ, 2);
+        }
+        // If Sage is truly gold-starved while holding RedKeys before base20 (6 more free RedKeys wait on base20!), sell 1 to break through!
+        let min_rk_keep = if s.kn >= 3 && !b25_now { 0 } else { need_rk_m9 + need_rk_m10 };
+        if !unstuck && is_sage && !trapped_main10 && s.has_shop(SHOP_ACQ) && s.rk > min_rk_keep && s.money < 20 + s.t3 {
             unstuck = s.shop_buy(SHOP_ACQ, 2);
         }
         if !unstuck && !s.poison && !trapped_main10 {
@@ -1964,7 +2260,13 @@ pub fn solve_graph_with_policy(
             }
         }
     }
-    for ae in (0..=max_ae).step_by(4) {
+    for ae in (0..=max_ae).step_by(2) {
+        for ga in [0, ga_cri, ga_cri + 1] {
+            for gd in (0..=gd_mx).step_by(6) {
+                let (v, _) = eval_end(&s, ce, 0, 0, ae, ga, gd);
+                if v > best_final { best_final = v; best_plan = (0, 0, ae, ga, gd); }
+            }
+        }
         for ga in (0..=(ga_br + 80).min(160)).step_by(8) {
             for gd in (0..=gd_mx).step_by(12) {
                 let (v, _) = eval_end(&s, ce, 0, 0, ae, ga, gd);

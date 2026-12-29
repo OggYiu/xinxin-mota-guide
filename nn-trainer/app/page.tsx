@@ -207,16 +207,12 @@ async function DashboardContent() {
                   <span className="font-mono">
                     {fmt(rec.actions)} actions · {fmt(rec.steps)} steps
                   </span>
-                  {rec.key !== "sage" ? (
-                    <Link
-                      href={`/train?emblem=${rec.key}&step=2`}
-                      className="text-emerald-400 hover:text-emerald-300 font-medium"
-                    >
-                      Train to Beat →
-                    </Link>
-                  ) : (
-                    <span className="text-slate-500 font-mono">Frobenius Optimal</span>
-                  )}
+                  <Link
+                    href={`/train?emblem=${rec.key}&step=2`}
+                    className="text-emerald-400 hover:text-emerald-300 font-medium"
+                  >
+                    Train to Beat →
+                  </Link>
                 </div>
               </div>
             );
@@ -383,12 +379,18 @@ async function DashboardContent() {
                     <td className="px-4 py-3">
                       <span
                         className={`rounded px-2 py-0.5 font-mono text-[11px] border ${
-                          cp.emblem === "brave"
+                          cp.emblem === "sage"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : cp.emblem === "brave"
                             ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
                             : "border-rose-500/30 bg-rose-500/10 text-rose-300"
                         }`}
                       >
-                        {cp.emblem === "brave" ? "勇者 Brave" : "霸者 Tyrant"}
+                        {cp.emblem === "sage"
+                          ? "✦ 贤者 Sage"
+                          : cp.emblem === "brave"
+                          ? "⚔️ 勇者 Brave"
+                          : "👑 霸者 Tyrant"}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-300 tabular-nums">

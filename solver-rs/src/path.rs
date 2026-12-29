@@ -604,6 +604,7 @@ pub fn clear_path_to(
             // Direct target tile check
             if !opts.adjacent_goal && f == target_f && nxu == target_x && nyu == target_y {
                 if cls == CLS_ENEMY {
+                    if max_ed < 0 { continue; }
                     let eid = wd.block_enemy[bu] as usize;
                     let dmg = sc.dmg_cache[eid];
                     if dmg == UNBREAKABLE || dmg > max_ed { continue; }
@@ -778,6 +779,7 @@ pub fn clear_path_to(
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
             } else if cls == CLS_ENEMY {
+                if max_ed < 0 { continue; }
                 let eid = wd.block_enemy[bu] as usize;
                 let is_prot = ((opts.protected_mask >> eid) & 1) != 0;
                 if opts.hard_protect && is_prot { continue; }
@@ -1063,6 +1065,7 @@ pub fn find_nearest_target(
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
             } else if cls == CLS_ENEMY {
+                if max_ed < 0 { continue; }
                 let eid = wd.block_enemy[bu] as usize;
                 if ((opts.protected_mask >> eid) & 1) != 0 { continue; }
                 let dmg = sc.dmg_cache[eid];

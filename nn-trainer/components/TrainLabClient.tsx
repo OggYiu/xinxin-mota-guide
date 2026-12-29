@@ -97,7 +97,7 @@ function LearningCurveSvg({
 }) {
   const W = 720;
   const H = 250;
-  const padL = 68;
+  const padL = 82;
   const padR = 18;
   const padT = 18;
   const padB = 34;
@@ -394,13 +394,15 @@ export function TrainLabClient({
 }) {
   const searchParams = useSearchParams();
   const qStep = Number(searchParams.get("step") || 1);
-  const qEmblem = searchParams.get("emblem") === "tyrant" ? "tyrant" : "brave";
+  const rawEmb = searchParams.get("emblem");
+  const qEmblem: "sage" | "brave" | "tyrant" =
+    rawEmb === "sage" ? "sage" : rawEmb === "tyrant" ? "tyrant" : "brave";
   const qLoad = searchParams.get("load") || "";
 
   const [step, setStep] = useState<number>(
     qStep >= 1 && qStep <= 4 ? qStep : 1
   );
-  const [emblem, setEmblem] = useState<"brave" | "tyrant">(qEmblem);
+  const [emblem, setEmblem] = useState<"sage" | "brave" | "tyrant">(qEmblem);
   const [checkpoints, setCheckpoints] = useState<CheckpointMeta[]>(initialCheckpoints);
   const [loadCheckpoint, setLoadCheckpoint] = useState<string>(qLoad);
   const [saveName, setSaveName] = useState<string>(`${qEmblem}_session.json`);
@@ -455,14 +457,14 @@ export function TrainLabClient({
   }, []);
 
   // Keep saveName synced cleanly when user toggles emblem (unless custom edited)
-  const handleEmblemChange = (next: "brave" | "tyrant") => {
+  const handleEmblemChange = (next: "sage" | "brave" | "tyrant") => {
     setEmblem(next);
     setSaveName((prev) =>
-      prev.startsWith("brave_") || prev.startsWith("tyrant_")
+      prev.startsWith("sage_") || prev.startsWith("brave_") || prev.startsWith("tyrant_")
         ? `${next}_${prev.split("_").slice(1).join("_")}`
         : `${next}_session.json`
     );
-    // Clear loaded checkpoint if it belongs to the opposite emblem
+    // Clear loaded checkpoint if it belongs to a different emblem
     const cp = checkpoints.find((c) => c.file === loadCheckpoint);
     if (cp && cp.emblem !== next) {
       setLoadCheckpoint("");
@@ -633,6 +635,18 @@ export function TrainLabClient({
             <button
               type="button"
               disabled={running}
+              onClick={() => handleEmblemChange("sage")}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                emblem === "sage"
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              ✦ 贤者之证 Sage
+            </button>
+            <button
+              type="button"
+              disabled={running}
               onClick={() => handleEmblemChange("brave")}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                 emblem === "brave"
@@ -640,7 +654,7 @@ export function TrainLabClient({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              勇者之证 Brave
+              ⚔️ 勇者之证 Brave
             </button>
             <button
               type="button"
@@ -652,7 +666,7 @@ export function TrainLabClient({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              霸者之证 Tyrant
+              👑 霸者之证 Tyrant
             </button>
           </div>
 

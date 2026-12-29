@@ -168,7 +168,7 @@ const EMBLEM_CONFIGS = [
     routeFile: 'route_brave.json',
     outFile: 'guide_brave.json',
     h5routeFile: 'route_brave.h5route',
-    expected: { hp: 124299, lv: 81, atk: 1087, def: 1161, agi: 15, money: 132, exp: 20 },
+    expected: { hp: 125675, lv: 81, atk: 1087, def: 1161, agi: 15, money: 172, exp: 20 },
     phaseDefs: [
       {
         id: 0, title: '阶段 1 · 主塔开荒与拿锄头', shortTitle: '主塔开荒',
@@ -215,8 +215,8 @@ const EMBLEM_CONFIGS = [
       {
         id: 7, title: '阶段 8 · 双圣水 ×4 与决战魔王', shortTitle: '决战通关',
         subtitle: 'B18F/MOTA7 ×4 → B25F 魔王 → MOTA8',
-        summary: '连喝两瓶圣水使体力 ×4（超 17 万血），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 124,299 HP 勇者真结局！',
-        guardrail: '最终以 124,299 HP（LV 81 · ATK 1087 · DEF 1161）达成官方 0-HP 校验勇者之证真结局！',
+        summary: '连喝两瓶圣水使体力 ×4（超 17 万血），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 125,675 HP 勇者真结局！',
+        guardrail: '最终以 125,675 HP（LV 81 · ATK 1087 · DEF 1161）达成官方 0-HP 校验勇者之证真结局！',
       },
     ],
   },
@@ -227,7 +227,7 @@ const EMBLEM_CONFIGS = [
     routeFile: 'route_tyrant.json',
     outFile: 'guide_tyrant.json',
     h5routeFile: 'route_tyrant.h5route',
-    expected: { hp: 45206, lv: 79, atk: 1310, def: 1028, agi: 15, money: 100, exp: 13 },
+    expected: { hp: 46862, lv: 79, atk: 1313, def: 1031, agi: 15, money: 100, exp: 13 },
     phaseDefs: [
       {
         id: 0, title: '阶段 1 · 主塔速攻与假公主', shortTitle: '主塔开荒',
@@ -274,8 +274,8 @@ const EMBLEM_CONFIGS = [
       {
         id: 7, title: '阶段 8 · 双圣水 ×4 与决战魔王', shortTitle: '决战通关',
         subtitle: 'B18F/MOTA7 ×4 → B25F 魔王 → MOTA8',
-        summary: '连喝两瓶圣水使体力 ×4（超 9 万血），直闯 B25F 强杀魔王·格勒第，进入 MOTA8 达成 45,206 HP 霸者真结局！',
-        guardrail: '最终以 45,206 HP（LV 79 · ATK 1310 · DEF 1028）达成官方 0-HP 校验霸者之证真结局！',
+        summary: '连喝两瓶圣水使体力 ×4（超 9 万血），直闯 B25F 强杀魔王·格勒第，进入 MOTA8 达成 46,862 HP 霸者真结局！',
+        guardrail: '最终以 46,862 HP（LV 79 · ATK 1313 · DEF 1031）达成官方 0-HP 校验霸者之证真结局！',
       },
     ],
   },

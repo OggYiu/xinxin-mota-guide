@@ -5,7 +5,7 @@ Interactive **Next.js 16 (App Router + Tailwind CSS v4)** web application for tr
 ## Pages
 
 - **`/` — Dashboard**: Live verified 3-Emblem scorecard (`Sage / Brave / Tyrant`), 57-floor Region-Event Graph compression stats, 4-step interactive training curriculum, and saved neural checkpoints table.
-- **`/train` — Step-by-Step Neural Training Lab**:
+- **`/train` — Step-by-Step Neural Training Lab** (supports all 3 emblems: **贤者之证 Sage**, **勇者之证 Brave**, and **霸者之证 Tyrant**):
   1. **Step 1 — Architecture & 16 Features**: Interactive SVG architecture diagram (`NodeMLP 16→24→1` + `EconMLP 10→16→4` → `Monte Carlo NRPA`) and 16-feature breakdown highlighting `milestone_value` & `milestone_rem_dmg` (which enable early `#560 shield1` rushes across AND-gates).
   2. **Step 2 — Live 24-Core OpenAI-ES**: Tune generations, exploration noise `σ`, Adam learning rate, and CPU threads. Streams live SSE telemetry (`es_gen`) from `xinxin-opt neural-mc --jsonl` with real-time SVG learning curves and live Layer-1 feature importance bars.
   3. **Step 3 — Live Monte Carlo NRPA**: Load any trained neural checkpoint (`--load-weights`) and launch Level-2 Nested Rollout Policy Adaptation (`nrpa_best` / `nrpa_done`) to refine trajectories past local optima.

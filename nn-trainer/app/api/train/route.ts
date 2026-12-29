@@ -18,7 +18,8 @@ function sanitizeName(raw: string | null, fallback: string): string {
 
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
-  const emblem = sp.get("emblem") === "tyrant" ? "tyrant" : "brave";
+  const rawEmb = sp.get("emblem");
+  const emblem = rawEmb === "sage" ? "sage" : rawEmb === "tyrant" ? "tyrant" : "brave";
   const esGens = Math.max(0, Math.min(200, Number(sp.get("esGens") ?? 40) || 0));
   const nrpaIters = Math.max(0, Math.min(28, Number(sp.get("nrpaIters") ?? 0) || 0));
   const sigma = Math.max(0.02, Math.min(1.0, Number(sp.get("sigma") ?? 0.22) || 0.22));

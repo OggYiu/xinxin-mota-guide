@@ -200,7 +200,7 @@ fn run_optimize(wd: Arc<WorldData>, emblem: u8, trials: usize, threads: usize, o
                                 "  [{:5.2}s | done={:5}] NEW BEST {} HP = {:>10} | LV={} A={}({}) D={}({}) AGI={} $={} EXP={} P={} | amu={} sh4={} m10pre={} skM10={}",
                                 elapsed,
                                 done_cnt.load(Ordering::Relaxed) + 1,
-                                if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" },
+                                if emblem == PROOF_SAGE { "SAGE" } else if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" },
                                 st.hp, st.lv, st.atk, st.atk_critical, st.def, st.def_critical,
                                 st.agi, st.money, st.exp, st.proof_lv,
                                 local_best.buy_amulet as u8, local_best.buy_shield4 as u8,
@@ -256,7 +256,11 @@ fn run_graph_bench(wd: &WorldData) {
     println!("  Graph compile time: {:.3} ms\n", compile_ms);
 
     let mut ce = CombatEngine::new();
-    for (name, g) in [("Brave", GraphGenome::default_brave()), ("Tyrant", GraphGenome::default_tyrant())] {
+    for (name, g) in [
+        ("Sage", GraphGenome::default_sage()),
+        ("Brave", GraphGenome::default_brave()),
+        ("Tyrant", GraphGenome::default_tyrant()),
+    ] {
         // Warmup + 100-run average for accurate microsecond timing!
         let first = solve_graph(wd, &wg, &mut ce, &g, true);
         let t0 = Instant::now();
@@ -280,7 +284,7 @@ fn run_graph_bench(wd: &WorldData) {
 
 fn run_graph_optimize(wd: Arc<WorldData>, emblem: u8, trials: usize, threads: usize, out_path: Option<String>) {
     let wg = Arc::new(WorldGraph::compile(&wd));
-    let ename = if emblem == PROOF_BRAVE { "Brave (勇者之证)" } else { "Tyrant (霸者之证)" };
+    let ename = if emblem == PROOF_SAGE { "Sage (贤者之证)" } else if emblem == PROOF_BRAVE { "Brave (勇者之证)" } else { "Tyrant (霸者之证)" };
     println!("=== 24-Core Region-Event Graph Optimizer: {} | trials={} | threads={} ===", ename, trials, threads);
     let t0 = Instant::now();
 
@@ -288,7 +292,9 @@ fn run_graph_optimize(wd: Arc<WorldData>, emblem: u8, trials: usize, threads: us
     let done_cnt = Arc::new(AtomicUsize::new(0));
     let ok_cnt = Arc::new(AtomicUsize::new(0));
     let best_genome: Arc<Mutex<GraphGenome>> = Arc::new(Mutex::new(
-        if emblem == PROOF_BRAVE { GraphGenome::default_brave() } else { GraphGenome::default_tyrant() }
+        if emblem == PROOF_SAGE { GraphGenome::default_sage() }
+        else if emblem == PROOF_BRAVE { GraphGenome::default_brave() }
+        else { GraphGenome::default_tyrant() }
     ));
     let top_genomes: Arc<Mutex<Vec<(i64, GraphGenome)>>> = Arc::new(Mutex::new(Vec::new()));
 
@@ -308,9 +314,9 @@ fn run_graph_optimize(wd: Arc<WorldData>, emblem: u8, trials: usize, threads: us
             let mut ce = CombatEngine::new();
             let mut rng = XorShift64(0xD1B54A32D192ED03u64 ^ ((tid as u64 + 1) * 0x94D049BB133111EB));
             let mut local_best_hp: i64 = i64::MIN / 2;
-            let mut local_best = if emblem == PROOF_BRAVE { GraphGenome::default_brave() } else { GraphGenome::default_tyrant() };
+            let mut local_best = if emblem == PROOF_SAGE { GraphGenome::default_sage() } else if emblem == PROOF_BRAVE { GraphGenome::default_brave() } else { GraphGenome::default_tyrant() };
             // Diverse multi-archetype seeding across 24 cores (DEF-wall vs ATK-break vs HP-x4 dump!)
-            if tid > 0 {
+            if tid > 0 && emblem != PROOF_SAGE {
                 if emblem == PROOF_TYRANT {
                     let presets = [
                         (1176,  820,  996, true,  false, true,  24),
@@ -391,7 +397,7 @@ fn run_graph_optimize(wd: Arc<WorldData>, emblem: u8, trials: usize, threads: us
                                 "  [{:5.2}s | done={:6}] {} {} HP = {:>10} | LV={} A={}({}) D={}({}) AGI={} vd={} | 3Fh={} B5h={} knM={} skM10={}",
                                 elapsed, done_cnt.load(Ordering::Relaxed) + 1,
                                 if st.won { "NEW BEST" } else { "CLIMB   " },
-                                if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" },
+                                if emblem == PROOF_SAGE { "SAGE" } else if emblem == PROOF_BRAVE { "BRAVE" } else { "TYRANT" },
                                 st.hp, st.lv, st.atk, st.ac, st.def, st.dc, st.agi, st.vamp_dmg,
                                 st.hp_buys_3f, st.hp_buys_b5f, local_best.knife_mode, local_best.skip_mota10 as u8
                             );
@@ -467,8 +473,8 @@ fn main() {
         println!("  xinxin-opt dump-tree [--out game_tree.md]");
         println!("  xinxin-opt graph-bench");
         println!("  xinxin-opt graph-opt <brave|tyrant> [--trials N] [--threads T] [--out route.json]");
-        println!("  xinxin-opt neural-mc <brave|tyrant> [--es-gens G] [--nrpa-iters N] [--threads T] [--out route.json]");
-        println!("  xinxin-opt optimize <brave|tyrant> [--trials N] [--threads T] [--out route.json]");
+        println!("  xinxin-opt neural-mc <sage|brave|tyrant> [--es-gens G] [--nrpa-iters N] [--threads T] [--out route.json]");
+        println!("  xinxin-opt graph-opt <sage|brave|tyrant> [--trials N] [--threads T] [--out route.json]");
         return;
     }
 
@@ -513,9 +519,10 @@ fn main() {
         }
         "neural-mc" => {
             let emblem = match args.get(2).map(|s| s.as_str()) {
-                Some("brave") => PROOF_BRAVE,
-                Some("tyrant") => PROOF_TYRANT,
-                _ => panic!("Specify 'brave' or 'tyrant'"),
+                Some("sage") | Some("s") => PROOF_SAGE,
+                Some("brave") | Some("b") => PROOF_BRAVE,
+                Some("tyrant") | Some("t") => PROOF_TYRANT,
+                _ => panic!("Specify 'sage', 'brave', or 'tyrant'"),
             };
             let mut cfg = NeuralMcConfig {
                 emblem,
@@ -548,6 +555,7 @@ fn main() {
         }
         "graph-opt" => {
             let emb = match args.get(2).map(|s| s.as_str()).unwrap_or("brave") {
+                "sage" | "s" => PROOF_SAGE,
                 "tyrant" | "t" => PROOF_TYRANT,
                 _ => PROOF_BRAVE,
             };

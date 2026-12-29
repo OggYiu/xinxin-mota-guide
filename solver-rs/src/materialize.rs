@@ -337,7 +337,13 @@ fn optimize_grid_endgame_pre_x4(
             }
         }
     }
-    for ae in (0..=max_ae).step_by(4) {
+    for ae in (0..=max_ae).step_by(2) {
+        for ga in [0, ga_cri, ga_cri + 1] {
+            for gd in (0..=gd_mx).step_by(6) {
+                let v = eval_end(s, ce, 0, 0, ae, ga, gd);
+                if v > best_final { best_final = v; best_plan = (0, 0, ae, ga, gd); }
+            }
+        }
         for ga in (0..=(ga_br + 80).min(160)).step_by(8) {
             for gd in (0..=gd_mx).step_by(12) {
                 let v = eval_end(s, ce, 0, 0, ae, ga, gd);
