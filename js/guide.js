@@ -1,6 +1,6 @@
 // Interactive Optimal Path Guide Controller (38,931,109 HP Sage Lv3 Champion Route)
 // Handles macro-step tracking, manual completion auto-advance, live Stat Window Guardrails,
-// Step Forward, Auto-Play (1x / 5x / 20x / Max), and instant Jump-to-Phase (1-8) or Jump-to-Step.
+// Step Forward, Auto-Play (1x / 2x / 5x), and instant Jump-to-Phase (1-8) or Jump-to-Step.
 
 export class OptimalPathGuide {
   constructor(engine, guideData, routeActions) {
@@ -12,7 +12,7 @@ export class OptimalPathGuide {
     this.actionIdx = 1;     // current atomic action cursor in route_optimal.json
     this.synced = true;     // true when engine state matches route[0..actionIdx]
     this.autoPlaying = false;
-    this.speed = 5;         // 1 | 5 | 20 | 'max'
+    this.speed = 1;         // 1 | 2 | 5
     this.filterMajorOnly = false;
     this._autoTimer = null;
     this._onUpdate = null;
@@ -119,7 +119,8 @@ export class OptimalPathGuide {
       this.synced = true;
     }
 
-    const batch = this.speed === 'max' ? 180 : this.speed === 20 ? 18 : this.speed === 5 ? 4 : 1;
+    // Exact 1x / 2x / 5x proportional speeds: 10 / 20 / 50 actions per second
+    const batch = this.speed === 5 ? 2 : 1;
     const prevRecord = this.engine.recordUndo;
     this.engine.recordUndo = false;
     try {
@@ -145,7 +146,7 @@ export class OptimalPathGuide {
       return;
     }
 
-    const delayMs = this.speed === 'max' ? 16 : this.speed === 20 ? 28 : this.speed === 5 ? 45 : 95;
+    const delayMs = this.speed === 5 ? 40 : this.speed === 2 ? 50 : 100;
     this._autoTimer = setTimeout(() => this._autoTick(), delayMs);
   }
 

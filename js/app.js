@@ -757,7 +757,7 @@ async function boot() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      const sp = btn.dataset.speed === 'max' ? 'max' : Number(btn.dataset.speed);
+      const sp = Number(btn.dataset.speed);
       guide.setSpeed(sp);
     });
   });
