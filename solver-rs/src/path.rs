@@ -94,7 +94,9 @@ fn is_wasted_bluedoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32) -
     //   Gate ONLY before SHOP_ACQ so neg1-dp saves a BlueKey in Zone 1, then open immediately after Stage -1 (+57k HP)!
     // - main3(9,2): $80 BD to main3(10,2) blueGem bypassed by main2(10,10)->main3(10,10)->main3(10,7) YD ($20 -> +$60..$80!)
     // - main5(9,7): $80 BD vs (11,6)+(11,7) YDs $40 (+$40 net & saves 1 BK; allow before SHOP_KEY so Zone-1 isn't YK-starved!)
-    let surplus_hp_phase = s.atk_critical >= 150 && s.def >= 1497;
+    let surplus_hp_phase = s.atk_critical >= 150
+        && s.atk >= 1048
+        && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times));
     (!surplus_hp_phase && f == wd.f_base15 && x == 6 && y == 5)
         || (f == wd.f_main18 && x == 9 && y == 5)
         || (f == wd.f_base12 && x == 2 && y == 6)
@@ -118,7 +120,9 @@ fn is_wasted_yellowdoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32)
     // - main7(10,10): verified dead-end guarding only 2 empty tiles (11,10),(11,11) with ZERO items (+$20)
     // - main14(8,7)/(7,8): duplicate shortcut + rock ($7+1E for $20 = -$7 net; keeps (7,4) YD open!)
     // - base5(4,7): 100% 57-floor cycle-redundant with base4(8,1) BD + base4(2,1) YD (+$20)
-    let surplus_hp_phase = s.atk_critical >= 150 && s.def >= 1497;
+    let surplus_hp_phase = s.atk_critical >= 150
+        && s.atk >= 1048
+        && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times));
     (f == wd.f_base9 && x == 11 && y == 7)
         || (!surplus_hp_phase && f == wd.f_base14 && x == 2 && y == 7)
         || (f == wd.f_base23 && x == 4 && y == 1 && s.get_block(wd.f_base23, 3, 7) == 0)

@@ -14,11 +14,11 @@ const EMBLEM_ROUTES = {
     key: 'sage',
     label: '贤者之证',
     icon: '✦',
-    hp: 41674295,
+    hp: 41688615,
     ending: '贤者之证（最高血量）',
     guideFile: 'data/guide_steps.json',
     h5routeFile: 'data/route_optimal.h5route',
-    h5chars: 6648,
+    h5chars: 6724,
   },
   brave: {
     key: 'brave',

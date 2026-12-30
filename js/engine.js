@@ -1,6 +1,6 @@
 // Exact 1:1 JS port of 新新魔塔 Ver 1.1 Speedy Mode Game Engine (sim.py)
 // Supports interactive play, click-to-move BFS, undo/redo, quick-shops, floor-fly,
-// and bit-exact replay of route_optimal.json (41,674,295 HP, 0-HP discrepancy).
+// and bit-exact replay of route_optimal.json (41,688,615 HP, 0-HP discrepancy).
 
 import { calcDamage, hasSpecial, jsRound } from './combat.js';
 

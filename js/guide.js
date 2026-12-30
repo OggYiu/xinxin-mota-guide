@@ -1,4 +1,4 @@
-// Interactive Optimal Path Guide Controller (41,674,295 HP Sage Lv3 Champion Route)
+// Interactive Optimal Path Guide Controller (41,688,615 HP Sage Lv3 Champion Route)
 // Features:
 // - Compact v2 guide_steps.json + RLE route decoder (<1ms startup, 3.5x smaller download)
 // - Lazy-cached Phase 1-8 state snapshots (<0.1ms instant Phase jump & step seek!)

@@ -70,7 +70,7 @@ pub struct SageWrGenome {
     pub early_b21_in_c: bool,      // Grab 5 knives via base10(5,5) BD (skip base10(6,10) RD -> +$420!) & sweep base21(4,2),(8,1) WGs @ D=827 (-65,718!) before magicDragon!
     pub stage_f_ps_for_lv68: bool, // Kill 2-4 poisonSkeletons @ D=1108 (380 dmg) when Stage F EXP is 530..569 to unlock 3rd B7F +3 LV (+2 net stats = +28k HP!)
     pub bypass_b9_yk: bool,        // Bypass base9(7,2) yellowKing via (8,1)&(9,2) 2 walldoors ($340) -> harvest in WEAK #1 (+55.3k HP when D_vamp=1499 has surplus gold!)
-    pub b15_split_c: bool,         // Kill base15(6,1)&(7,1) RKs in Stage C (D=803: +23,147x2!), spare (8,1) RK for WEAK#2 (+39,029!), sweep (7,2)&(7,5) RGs in Stage D (+25,217x2!) -> +73,624 HP NET!
+    pub b15_split_c: bool,         // Repurposed: when true, hold A=930 (not 931) before E336 so weak_atk=490 -> Stage K hits A=1048 EXACT (+1 DEF = +14,243 HP!)
 }
 
 impl SageWrGenome {
@@ -118,7 +118,7 @@ impl SageWrGenome {
             early_b21_in_c: false,
             stage_f_ps_for_lv68: false,
             bypass_b9_yk: false,
-            b15_split_c: true,
+            b15_split_c: false,
         }
     }
 
@@ -127,7 +127,7 @@ impl SageWrGenome {
         let n_muts = if temp > 0.6 { 3 } else if temp > 0.25 { 2 } else { 1 };
         for _ in 0..n_muts {
             let sgn = if (rng.next() & 1) == 0 { 1 } else { -1 };
-            match rng.next() % 43 {
+            match rng.next() % 44 {
                 0 => g.buy_amulet = !g.buy_amulet,
                 1 => g.early_mota7_mode = (rng.next() % 3) as u8,
                 2 => g.early_dragon_at_820 = !g.early_dragon_at_820,
@@ -168,8 +168,10 @@ impl SageWrGenome {
                 37 => g.bypass_b9_yk = !g.bypass_b9_yk,
                 38 => g.stage_f_ps_for_lv68 = !g.stage_f_ps_for_lv68,
                 39 => g.defer_mota10_after_s5 = !g.defer_mota10_after_s5,
-                40 => g.b15_split_c = !g.b15_split_c,
-                41 => g.bypass_b9_yk = !g.bypass_b9_yk,
+                40 => g.weak_rs_superchain = !g.weak_rs_superchain,
+                41 => g.weak_rs_atrig = (g.weak_rs_atrig + sgn * 5).clamp(935, 1005),
+                42 => g.weak_rs_dtrig = (g.weak_rs_dtrig + sgn * 8).clamp(1126, 1214),
+                43 => g.b15_split_c = !g.b15_split_c,
                 _ => g.prefix_act = match rng.next() % 5 { 0 => 573, 1 => 1178, 2 => 1390, 3 => 3686, _ => 6177 },
             }
         }
@@ -245,7 +247,14 @@ pub fn build_prefix_state(wd: &WorldData, tokens: &[String], stop_idx: usize, re
 
 /// Ensure hero is on a shop-ready floor (steps off base24/main10/MOTA floors cleanly).
 fn ensure_shop_floor(s: &mut GameState, wd: &WorldData, ce: &mut CombatEngine, sc: &mut SearchScratch) -> bool {
-    if s.poison { return false; }
+    if s.poison {
+        if s.can_use_quick_shop(wd) { return true; }
+        let f = s.floor as usize;
+        if s.items[IT_FLY] > 0 && s.can_fly_from(wd, f) && s.can_fly_to(wd, wd.f_main0) {
+            return s.fly_to(wd, wd.f_main0);
+        }
+        return false;
+    }
     if s.items[IT_FLY] == 0 { return s.floor as usize != wd.f_main10; }
     if s.can_use_quick_shop(wd) { return true; }
     let f = s.floor as usize;
@@ -1566,12 +1575,15 @@ pub fn solve_sage_wr(
         let gs_over_d = 406 + s.def_critical;
         let gs_over_dmax = if g.s0_pre_b6_lv == 0 { gs_over_d + 4 } else { gs_over_d + 8 };
         if s.atk <= 230 {
-            let (ca_zk, clv_zk) = (s.atk, s.lv);
+            // When defer_wk_s0: raise A -> 229..230 FIRST ($50) BEFORE spending all gold on DEF so blueKnights are breakable
+            // even while capping loot blocker dmg at 250 (sparing all 8 optional whiteKings @ -278 -> -71/0 = +6.6k..+8.9k HP FREE!)
+            let (ca_zk, clv_zk) = (if g.defer_wk_s0 { s.atk.max(229) } else { s.atk }, s.lv);
             let _ = tune_stats_ex(&mut s, wd, ce, sc, ca_zk, 230, gs_over_d, gs_over_dmax, clv_zk, 60, krk_s0, false);
             for pass_zk in 0..3 {
                 let _ = ensure_keys(&mut s, wd, ce, sc, 4, 2);
                 sweep_fodder(&mut s, wd, ce, sc, 230, gs_over_dmax, early_healers | bit(e_zk) | wk_prot_s0, 1200, true, false);
-                sweep_safe_loot(&mut s, wd, ce, sc, 230, gs_over_dmax, early_healers | bit(e_zk), true, true, 1200);
+                let zk_loot_dmg = if g.defer_wk_s0 && !(pass_zk == 2 && s.def < gs_over_d) { 250 } else { 1200 };
+                sweep_safe_loot(&mut s, wd, ce, sc, 230, gs_over_dmax, early_healers | bit(e_zk), true, true, zk_loot_dmg);
                 // Re-tune D >= gs_over_d AFTER looting & BEFORE zombieKnight sweep (fixes dc=30 sweeping 5x ZK at D=381<=383 -> +9,180 HP FREE!)
                 if s.def < gs_over_d {
                     let (ca_r, clv_r) = (s.atk, s.lv);
@@ -1601,12 +1613,12 @@ pub fn solve_sage_wr(
         let k_bk1 = sweep_enemy_type(&mut s, wd, ce, sc, e_bk, ca_s06, gs_over_dmax + 2, early_healers & !bit(e_bk), true, true, true, 3000, false, |_, _, _| false);
         let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_zk, ca_s06, gs_over_dmax + 2, early_healers, true, true, true, 3000, false, |_, _, _| false);
         sweep_fodder(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers | wk_prot_s0, 1800, true, false);
-        sweep_safe_loot(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers, true, true, 1800);
+        sweep_safe_loot(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers, true, true, if g.defer_wk_s0 { 250 } else { 1800 });
         let _ = go_cell(&mut s, ce, sc, wd.f_base5, 11, 1, false, ca_s06, gs_over_dmax + 2, early_healers & !bit(e_bk), false, false, false, 5000);
         let k_bk2 = sweep_enemy_type(&mut s, wd, ce, sc, e_bk, ca_s06, gs_over_dmax + 2, early_healers & !bit(e_bk), true, true, true, 3000, false, |_, _, _| false);
         let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_zk, ca_s06, gs_over_dmax + 2, early_healers, true, true, true, 3000, false, |_, _, _| false);
         sweep_fodder(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers | wk_prot_s0, 1800, true, false);
-        sweep_safe_loot(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers, true, true, 1800);
+        sweep_safe_loot(&mut s, wd, ce, sc, ca_s06, gs_over_dmax + 2, early_healers, true, true, if g.defer_wk_s0 { 250 } else { 1800 });
         if verbose { eprintln!("    -> [S0] L1 blueKnight swept @ A={}, D={}: {} + {} (HP={})", s.atk, s.def, k_bk1, k_bk2, s.hp); }
 
         // Step 0.7: Open main11(3,4) RD (+13 EXP & greenKey!), sweep ALL main/MOTA/base1..6 non-healer fodder,
@@ -1617,7 +1629,7 @@ pub fn solve_sage_wr(
         }
         let cur_a_pre = s.atk;
         sweep_fodder(&mut s, wd, ce, sc, cur_a_pre, 460, early_healers | wk_prot_s0, 2500, true, true);
-        sweep_safe_loot(&mut s, wd, ce, sc, cur_a_pre, 460, early_healers, true, true, 2500);
+        sweep_safe_loot(&mut s, wd, ce, sc, cur_a_pre, 460, early_healers, true, true, if g.defer_wk_s0 { 250 } else { 2500 });
         // Ensure pre-b6 LV is reached while leaving headroom (s.atk + 3*(rem) <= 280)!
         while s.lv < g.s0_pre_b6_lv && s.exp >= 70 && s.atk + 3 <= 280 {
             if !shop_action(&mut s, wd, ce, sc, SHOP_7F, &[0]) { break; }
@@ -1657,6 +1669,34 @@ pub fn solve_sage_wr(
         let pre_b6_a_max = if g.s0_pre_b6_lv == 0 { if s.lv <= 4 { 255 } else { 258 } } else { b6_amax };
         let clv_07 = if g.s0_pre_b6_lv >= 11 { g.s0_pre_b6_lv } else { s.lv };
         let _ = tune_stats_ex(&mut s, wd, ce, sc, pre_b6_a_min, pre_b6_a_max, 425, 460, clv_07, 0, krk_s0, false);
+        // Before EVER unprotecting whiteKings (141 dmg @ A=278 vs 71/0 dmg @ A=475..485 = +7.8k..+12.3k HP FREE!),
+        // try picking up 1-2 FREE redGems (+2 ATK each -> 278->280!) & non-whiteKing loot!
+        if g.defer_wk_s0 && s.atk < pre_b6_a_min {
+            for _ in 0..2 {
+                if s.atk >= pre_b6_a_min || s.atk + 2 > pre_b6_a_max { break; }
+                let mut tbits = [0u64; 151];
+                let mut any = false;
+                for f in 0..NUM_FLOORS {
+                    if ((s.visited >> f) & 1) == 0 || ((wd.one_way_mask >> f) & 1) != 0 || f == wd.f_base25 { continue; }
+                    for ci in 0..FLOOR_CELLS {
+                        let c = f * FLOOR_CELLS + ci;
+                        if s.get_block_cell(c) == 27 { tbits[c >> 6] |= 1u64 << (c & 63); any = true; }
+                    }
+                }
+                if !any { break; }
+                let o_rg = ClearOpts { protected_mask: early_healers | wk_prot_s0, step_protect_items: safe_item_mask(&s, s.atk + 2, 460), allow_yellow: true, allow_blue: true, allow_lava: true, max_enemy_dmg: 120, hard_protect: true, ..Default::default() };
+                let Some(hit) = find_nearest_target(&s, wd, ce, sc, &tbits, false, o_rg) else { break; };
+                let (hf, hx, hy) = unpack_cell(hit);
+                if !clear_path_to(&mut s, wd, ce, sc, hf, hx, hy, o_rg) { break; }
+            }
+            if s.atk < pre_b6_a_min {
+                let ca_wk0 = s.atk;
+                sweep_fodder(&mut s, wd, ce, sc, ca_wk0, 460, early_healers | wk_prot_s0, 120, true, true);
+                sweep_safe_loot(&mut s, wd, ce, sc, ca_wk0, 460, early_healers | wk_prot_s0, true, true, 120);
+                let clv_07a = if g.s0_pre_b6_lv >= 11 { g.s0_pre_b6_lv } else { s.lv };
+                let _ = tune_stats_ex(&mut s, wd, ce, sc, pre_b6_a_min, pre_b6_a_max.max(pre_b6_a_min + 2), 425, 460, clv_07a, 0, krk_s0, false);
+            }
+        }
         if s.atk < pre_b6_a_min {
             // Unprotect whiteKings & sweep base1..5 gold BEFORE ever burning 7F +1 ATK (fixes dc=30 burning 160 EXP at 7F!)
             let ca_wkfb = s.atk;
@@ -1892,11 +1932,12 @@ pub fn solve_sage_wr(
         if s.lv >= 20 && s.proof_lv < 2 {
             let (cd_s2, krk) = (s.def.max(460), needed_rks_now(&s));
             let want_gs_l2 = g.gs_at_lv2 && hold_bg_l2 && s.atk <= 282;
-            let s2_amin = if want_gs_l2 { s.atk } else { 309.max(s.atk) };
-            let s2_amax = if want_gs_l2 { 282 } else if !hold_bg_l2 { s.atk.max(460) } else { s.atk.max(310) };
+            let save_for_m6 = hold_bg_l2 && !want_gs_l2 && s.get_block(wd.f_mota6, 6, 2) == 29 && s.atk <= 308;
+            let s2_amin = if want_gs_l2 { s.atk } else if save_for_m6 { 308.max(s.atk) } else { 309.max(s.atk) };
+            let s2_amax = if want_gs_l2 { 282 } else if !hold_bg_l2 { s.atk.max(460) } else if save_for_m6 { 308 } else { s.atk.max(310) };
             let _ = tune_stats(&mut s, wd, ce, sc, s2_amin, s2_amax, cd_s2, 580, 20, 0, krk);
-            // If still < 309 (e.g. A=308 so +3 would overshoot 310), pick up 1 free redGem (+2 -> 310 EXACT!)
-            if !want_gs_l2 && s.atk < 309 && s.atk + 2 <= 310 {
+            // If still < s2_amin, pick up 1 free redGem (+2 -> exact target!)
+            if !want_gs_l2 && s.atk < s2_amin && s.atk + 2 <= s2_amax {
                 let mut tbits = [0u64; 151];
                 for f in 0..NUM_FLOORS {
                     if ((s.visited >> f) & 1) == 0 || ((wd.one_way_mask >> f) & 1) != 0 || f == wd.f_base25 { continue; }
@@ -1905,19 +1946,18 @@ pub fn solve_sage_wr(
                         if s.get_block_cell(c) == 27 { tbits[c >> 6] |= 1u64 << (c & 63); }
                     }
                 }
-                let o_rg = ClearOpts { protected_mask: early_healers | bit(e_bw), step_protect_items: safe_item_mask(&s, 310, 580), allow_yellow: true, allow_blue: true, allow_lava: true, max_enemy_dmg: 1500, hard_protect: true, ..Default::default() };
+                let o_rg = ClearOpts { protected_mask: early_healers | bit(e_bw), step_protect_items: safe_item_mask(&s, s2_amax, 580), allow_yellow: true, allow_blue: true, allow_lava: true, max_enemy_dmg: 1500, hard_protect: true, ..Default::default() };
                 if let Some(hit) = find_nearest_target(&s, wd, ce, sc, &tbits, false, o_rg) {
                     let (hf, hx, hy) = unpack_cell(hit);
                     let _ = clear_path_to(&mut s, wd, ce, sc, hf, hx, hy, o_rg);
                 }
             }
-            if !want_gs_l2 && s.atk < 309 && s.exp >= 20 {
-                while s.atk < 309 && s.exp >= 20 {
+            if !want_gs_l2 && s.atk < s2_amin && s.exp >= 20 {
+                while s.atk < s2_amin && s.exp >= 20 {
                     if !shop_action(&mut s, wd, ce, sc, SHOP_7F, &[1]) { break; }
                 }
             }
-            let s2_amax2 = if want_gs_l2 { 282 } else if !hold_bg_l2 { s.atk.max(460) } else { s.atk.max(310) };
-            // Protect brownWizard when A <= 350 so SAGE_LV2 enters via base7(5,11) BD -> (6,11) BG (+2,246 heal!) + (10,11) GK (360 dmg!) instead of (8,9) BW (-4,871 dmg!)!
+            let s2_amax2 = if want_gs_l2 { 282 } else if !hold_bg_l2 { s.atk.max(460) } else if save_for_m6 { s.atk.max(308) } else { s.atk.max(310) };
             let s2_prot = if want_gs_l2 { all_healers | bit(e_bw) } else if hold_bg_l2 { (all_healers | bit(e_bw)) & !bit(e_bg) } else { all_healers };
             let _ = ensure_keys(&mut s, wd, ce, sc, 2, 1);
             let o = ClearOpts { protected_mask: s2_prot, step_protect_items: safe_item_mask(&s, s2_amax2, 580), allow_blue: true, allow_yellow: true, allow_lava: true, max_enemy_dmg: 20_000, adjacent_goal: true, hard_protect: false, ..Default::default() };
@@ -1956,8 +1996,8 @@ pub fn solve_sage_wr(
                 grab_mota6_gg_lv(&mut s, ce, sc, 310, bg_l2_dmax, (all_healers | bit(e_bw)) & !bit(e_bg) & !bit(e_gs) & !bit(e_bk), false);
             }
             if !g.bg_at_lv3 {
-                let _ = ensure_keys(&mut s, wd, ce, sc, 8, 4);
-                // Open main11(3,4) RD & base1(8,5) BD first so ALL 12 zero-BW blueGuards (base1,6,7,8,main11,main17) heal full P2 -2,982!
+                let _ = ensure_keys(&mut s, wd, ce, sc, 4, 2);
+                // Open main11(3,4) RD & base1(8,5) BD first so ALL zero-BW blueGuards (base1,6,7,8,9,main11) heal full L2 (-3,253 @ G=11!)
                 if s.get_block(wd.f_main11, 1, 10) != 0 && s.items[IT_RED_KEY] >= 1 {
                     let _ = go_cell(&mut s, ce, sc, wd.f_main11, 1, 10, false, 310, bg_l2_dmax, (all_healers | bit(e_bw)) & !bit(e_bg), true, false, false, 4000);
                 }
@@ -1966,16 +2006,24 @@ pub fn solve_sage_wr(
                 }
                 let bg_prot_nobw = (all_healers | bit(e_bw)) & !bit(e_bg) & !bit(e_gs) & !bit(e_bk);
                 let k_bg0 = sweep_enemy_type(&mut s, wd, ce, sc, e_bg, 310, bg_l2_dmax, bg_prot_nobw, true, true, true, 2500, false, |_, _, _| false);
-                // If bypass_b9_yk == true: open base9(9,2)+(8,1) walldoors RIGHT NOW at A=310 -> descend base9->base10->base11 -> sweep 6 MORE L2 blueGuards (+17,892!) & spare base9(7,2) YK to WEAK #1 (+37.1k!)!
+                // Explicitly sweep main17(4,11)+(5,11) 2x BG behind 1x BW (6,506 heal vs 4,847 BW = +1,659 raw = +6,636 HP net!), NEVER waste BW on 1x BG!
+                let mut k_bg1 = 0usize;
+                if s.atk >= 309 && s.get_block(wd.f_main17, 4, 11) != 0 && s.get_block(wd.f_main17, 5, 11) != 0 {
+                    for &(mx, my) in &[(4usize, 11usize), (5, 11)] {
+                        if go_cell(&mut s, ce, sc, wd.f_main17, mx, my, true, 310, bg_l2_dmax, all_healers & !bit(e_bg), false, false, false, 6000) {
+                            if goto_and_act(&mut s, wd, ce, sc, wd.f_main17, mx, my, MODE_AUTO, true) { k_bg1 += 1; }
+                        }
+                    }
+                }
+                // If bypass_b9_yk == true: open base9(9,2)+(8,1) walldoors RIGHT NOW at A=310 -> descend base9->base10->base11 -> sweep base9(9,3) + base10(1,5..6) + base11(5/7,6) (+16,265 heal vs 1x b10 BW!) & spare base9(7,2) YK to WEAK #1 (+37.1k!)!
                 if g.bypass_b9_yk && s.items[IT_KEYDOOR] >= 2 && ((s.visited >> wd.f_base9) & 1) != 0 && ((s.visited >> wd.f_base10) & 1) == 0 {
                     let bg_prot_b9 = all_healers & !bit(e_bg) & !bit(e_gs) & !bit(e_bk);
                     let _ = go_cell(&mut s, ce, sc, wd.f_base9, 7, 1, false, 310, bg_l2_dmax, bg_prot_b9, false, true, false, 8000);
                     if ((s.visited >> wd.f_base10) & 1) != 0 {
                         let _ = go_cell(&mut s, ce, sc, wd.f_base10, 5, 1, false, 310, bg_l2_dmax, bg_prot_b9, false, false, false, 8000);
                     }
+                    k_bg1 += sweep_enemy_type(&mut s, wd, ce, sc, e_bg, 310, bg_l2_dmax, bg_prot_nobw, true, true, true, 2500, false, |_, _, _| false);
                 }
-                let bg_prot = all_healers & !bit(e_bg) & !bit(e_gs) & !bit(e_bk);
-                let k_bg1 = sweep_enemy_type(&mut s, wd, ce, sc, e_bg, 310, bg_l2_dmax, bg_prot, true, true, true, 5500, false, |_, _, _| false);
                 if verbose { eprintln!("    -> [S0] blueGuard swept @ L2 A={}, D={}, AGI={}: {}+{} (HP={} vis_b10={} vis_b11={})", s.atk, s.def, s.agi, k_bg0, k_bg1, s.hp, (s.visited >> wd.f_base10)&1, (s.visited >> wd.f_base11)&1); }
             }
         }
@@ -2011,6 +2059,7 @@ pub fn solve_sage_wr(
         // Push LV toward 35 while keeping A <= 500 (NEVER waste optional YKs at L2! Spare ALL optional YKs for L3/WEAK #1!)
         // BREAKTHROUGH: When !yk_all_at_lv3, we only need A <= 500 through LV=28..29 (base9/13 YKs), NOT LV=35!
         // Raising A to 470 right at LV=21..22 hits the 2-shot greenKing (93 vs 181) AND 3-shot brownWizard (172 vs 258) breakpoints (+6,272 HP FREE!!)!
+        let e_gk_s0p = wd.enemy_idx("greenKing");
         let s0_max_p = if g.yk_all_at_lv3 { 8 } else { 4 };
         for s0p in 0..s0_max_p {
             if s0p == 0 { let _ = ensure_keys(&mut s, wd, ce, sc, 2, 1); }
@@ -2036,9 +2085,10 @@ pub fn solve_sage_wr(
             if s.get_block(wd.f_base13, 11, 5) == 320 && s.atk + 5 <= 500 && s.def + 5 <= 620 {
                 let _ = go_cell(&mut s, ce, sc, wd.f_base13, 11, 5, false, 500, 620, all_healers | bit(e_rw), false, false, false, 8000);
             }
-            // Keep only redWizard protected in Stage 0 (deferring BW/GK/WK here starves Stage A EXP, forcing 5 extra A=548 RWs = -12.3k raw!)
-            sweep_fodder(&mut s, wd, ce, sc, a_lim, d_lim, all_healers | bit(e_rw), 2500, true, true);
-            sweep_safe_loot(&mut s, wd, ce, sc, a_lim, d_lim, all_healers | bit(e_rw), true, true, 2500);
+            // Defer greenKing (<470: 181->93 dmg) on pass 0 -> +3,520 HP FREE!
+            let gk_defer_bit = if !g.yk_all_at_lv3 && s0p == 0 && s.atk < 470 { bit(e_gk_s0p) } else { 0 };
+            sweep_fodder(&mut s, wd, ce, sc, a_lim, d_lim, all_healers | bit(e_rw) | gk_defer_bit, 2500, true, true);
+            sweep_safe_loot(&mut s, wd, ce, sc, a_lim, d_lim, all_healers | bit(e_rw) | gk_defer_bit, true, true, 2500);
             let (ca, cd, krk) = (s.atk, s.def, needed_rks_now(&s));
             let _ = tune_stats(&mut s, wd, ce, sc, ca, 500, cd, 620, 35, 100, krk);
             if s.lv >= 35 { break; }
@@ -2127,12 +2177,23 @@ pub fn solve_sage_wr(
                 while s.lv < 28 && s.exp >= 190 && s.atk + 10 <= 500 && s.def + 10 <= lv_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
                     if !shop_action(&mut s, wd, ce, sc, SHOP_B7F, &[0]) { break; }
                 }
-                // If still LV < 28 (e.g. LV=26 E=175), grab main10 zero-dmg leftovers (+4 EXP) + base9 safe fodder so base9(7,2) hits D>=600 (-11,334 vs -6,778 = +18,224 HP!)
-                if s.lv < 28 && s.exp >= 170 && s.exp < 190 {
-                    if go_cell(&mut s, ce, sc, wd.f_main9, 2, 7, false, as0, ds0, b9_prot, false, false, false, 1200) && s.floor as usize == wd.f_main10 {
+                // If still LV < 28 (e.g. def7=1..2 prefix at LV=25 E=150..189), sweep ALL zero-dmg main10 (+4E) & main1..19 / base1..9 leftovers so base9(7,2) hits LV=28, D>=600 (-11,334 vs -5,476 = +23,432 HP FREE!!)!
+                if s.lv < 28 && s.exp >= 130 && s.exp < 190 {
+                    if (s.get_block(wd.f_main10, 9, 4) != 0 || s.get_block(wd.f_main10, 9, 6) != 0)
+                        && go_cell(&mut s, ce, sc, wd.f_main9, 2, 7, false, as0, ds0, b9_prot, false, false, false, 1200)
+                        && s.floor as usize == wd.f_main10
+                    {
+                        for &(mx, my) in &[(9usize, 4usize), (9, 6)] {
+                            if s.get_block(wd.f_main10, mx, my) != 0 {
+                                let _ = go_cell(&mut s, ce, sc, wd.f_main10, mx, my, false, as0, ds0, b9_prot, false, false, false, 100);
+                            }
+                        }
                         let _ = go_cell(&mut s, ce, sc, wd.f_main10, 5, 1, false, as0, ds0, b9_prot, false, false, false, 100);
                     }
                     sweep_fodder(&mut s, wd, ce, sc, as0, ds0, b9_prot, 2500, true, true);
+                    while s.lv < 28 && s.exp >= 190 && s.atk + 10 <= 500 && s.def + 10 <= lv_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
+                        if !shop_action(&mut s, wd, ce, sc, SHOP_B7F, &[0]) { break; }
+                    }
                 }
             }
             while s.lv < 35 && s.exp >= 190 && s.atk + 10 <= 500 && s.def + 10 <= lv_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
@@ -2182,7 +2243,12 @@ pub fn solve_sage_wr(
                 let aw2 = (500 - b7f2 * 10).max(s.atk);
                 let as2 = (aw2 - if has_lv2 { 5 } else { 0 }).max(s.atk);
                 let b13_prot = (all_healers | bit(e_rw)) & !bit(e_bg) & !bit(e_bk) & !bit(e_gs) & !bit(e_zk);
-                sweep_fodder(&mut s, wd, ce, sc, as2, ds2, b13_prot, 2000, true, true);
+                // Defer base10..13 brownWizards (172 dmg @ A=485 -> 87 dmg @ A=551 right after base14 YK! +2,380 HP FREE!) unless EXP < 190!
+                let b13_bw_bit = if s.atk < 520 { bit(e_bw) } else { 0 };
+                sweep_fodder(&mut s, wd, ce, sc, as2, ds2, b13_prot | b13_bw_bit, 2000, true, true);
+                if b13_bw_bit != 0 && s.exp < 190 {
+                    sweep_fodder(&mut s, wd, ce, sc, as2, ds2, b13_prot, 2000, true, true);
+                }
                 while s.lv < 35 && s.exp >= 190 && s.atk + 10 <= 500 - if has_lv2 { 5 } else { 0 } && s.def + 10 <= lv_dmax - if has_lv2 { 5 } else { 0 } && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
                     if !shop_action(&mut s, wd, ce, sc, SHOP_B7F, &[0]) { break; }
                 }
@@ -2695,9 +2761,7 @@ pub fn solve_sage_wr(
                 sweep_safe_loot(s, wd, ce, sc, max_a, max_d, prot, true, true, 5000);
             }
             if skip_md {
-                if s.get_block(wd.f_base10, 7, 5) == 18 && s.items[IT_BLUE_KEY] == 0 {
-                    let _ = ensure_keys(s, wd, ce, sc, 0, 1);
-                }
+                let _ = ensure_keys(s, wd, ce, sc, 1, 1);
                 // Ensure base10(8,5) soldier is dead (if Stage A somehow missed it) and walk via (9,6) YD -> (8,5) -> (7,5) BD -> (6,5) YK -> (6,4) RD -> (6,3) 5 knives!
                 if !go_cell(s, ce, sc, wd.f_base10, 6, 3, false, max_a, max_d, prot & !bit(e_yk) & !bit(e_so), true, false, false, 15_000) {
                     if verbose { eprintln!("    -> [eb21c DBG] failed to reach base10(6,3)! A={} D={} RK={} BK={} b10_85={} b10_97={}", s.atk, s.def, s.items[IT_RED_KEY], s.items[IT_BLUE_KEY], s.get_block(wd.f_base10, 8, 5), s.get_block(wd.f_base10, 9, 7)); }
@@ -2716,7 +2780,14 @@ pub fn solve_sage_wr(
                 }
             }
         }
-        let _ = ensure_keys(s, wd, ce, sc, 4, 0);
+        // Grab FREE base20(1..2,6),(10..11,6) 4x YKs BEFORE ensure_keys -> ZERO wasted YK buys!
+        for &(yx, yy) in &[(1usize, 6usize), (2, 6), (10, 6), (11, 6)] {
+            if s.get_block(wd.f_base20, yx, yy) == 21 {
+                let _ = go_cell(s, ce, sc, wd.f_base20, yx, yy, false, max_a, max_d, prot, false, false, false, 15_000);
+            }
+        }
+        let need_yk_b21 = if skip_md { 8 } else { 4 };
+        let _ = ensure_keys(s, wd, ce, sc, need_yk_b21, 0);
         // Knife base20(4,8), cross (3,8..10) 3x PS (curing weak after each!), knife base20(4,10), drop to base21(4,11)!
         if s.get_block(wd.f_base20, 4, 8) != 0 && s.items[IT_KNIFE] > 0 {
             if go_cell(s, ce, sc, wd.f_base20, 4, 8, true, max_a, max_d, prot & !bit(e_rk), false, false, false, 15_000) {
@@ -2753,9 +2824,10 @@ pub fn solve_sage_wr(
             }
         }
         let krk_c21 = needed_rks_now(&s);
-        let cur_a_c21 = s.atk;
-        let _ = tune_stats(&mut s, wd, ce, sc, cur_a_c21, 668, wg_dmax - 2, wg_dmax, lv_goal_mid, 100, krk_c21);
+        let ca_c21 = 667.max(s.atk).min(668);
+        let _ = tune_stats(&mut s, wd, ce, sc, ca_c21, 668, wg_dmax - 2, wg_dmax, lv_goal_mid, 100, krk_c21);
         if grab_knives_and_open_b21(&mut s, ce, sc, 668, wg_dmax, all_healers & !bit(e_wg), true) {
+            let _ = ensure_keys(&mut s, wd, ce, sc, 7, 0);
             let k_wg21_c = sweep_enemy_type(&mut s, wd, ce, sc, e_wg, 668, wg_dmax, all_healers & !bit(e_wg), true, true, true, 15_000, false, |_, _, _| false);
             if verbose { eprintln!("    -> [Stage C base21] whiteGhosts swept @ A={}, D={}: {}", s.atk, s.def, k_wg21_c); }
         }
@@ -2827,7 +2899,7 @@ pub fn solve_sage_wr(
     let krk = needed_rks_now(&s);
     let _ = tune_stats(&mut s, wd, ce, sc, 748, 753, 894, rs_dmax - 2, lv_goal_mid, 0, krk);
     let k_wg_b21_a = sweep_enemy_type(&mut s, wd, ce, sc, e_wg, 753, rs_dmax, all_healers & !bit(e_wg) & !bit(e_rs), true, true, true, 15_000, false, |f, x, y| {
-        g.weak_rs_superchain && f == wd.f_base21 && x == 8 && y == 3
+        g.weak_rs_superchain && f == wd.f_base21 && ((x == 8 && y == 3) || (x == 11 && y == 8))
     });
     // Knife base21(11,7) steelRock (reached via base21(9,1) RS!) so (11,8) WG is swept at A<=753 AND (6,7) DN -> base22 opens!
     if s.get_block(wd.f_base21, 11, 7) != 0 && s.items[IT_KNIFE] > 0 {
@@ -2837,7 +2909,7 @@ pub fn solve_sage_wr(
         }
     }
     let k_wg_b21_b = sweep_enemy_type(&mut s, wd, ce, sc, e_wg, 753, rs_dmax, all_healers & !bit(e_wg) & !bit(e_rs), true, true, true, 15_000, false, |f, x, y| {
-        g.weak_rs_superchain && f == wd.f_base21 && x == 8 && y == 3
+        g.weak_rs_superchain && f == wd.f_base21 && ((x == 8 && y == 3) || (x == 11 && y == 8))
     });
     if verbose { eprintln!("    -> base21 whiteGhosts @ A<=753: {}", k_wg_b21_a + k_wg_b21_b); }
 
@@ -2955,6 +3027,16 @@ pub fn solve_sage_wr(
         let se_rg_prot = if g.defer_rw_sd { all_healers | bit(e_rw) } else { all_healers };
         sweep_safe_loot(&mut s, wd, ce, sc, pb_amax, pb_dmax, se_rg_prot, false, true, 1500);
     }
+    // If defer_rw_sd deferred 12 optional Stage D redWizards (-168 dmg @ A=768 -> -84 dmg @ A>=805!),
+    // sweep them AND any fodder behind them RIGHT HERE at A>=805 BEFORE tune_stats spends gold, then drain B7F +3 LV again (+4,032 HP FREE, 0 gold/LV loss!!)!
+    if g.defer_rw_sd && s.atk >= 805 {
+        let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_rw, pb_amax, pb_dmax, all_healers, true, true, true, 1500, false, |_, _, _| false);
+        sweep_fodder(&mut s, wd, ce, sc, pb_amax, pb_dmax, all_healers, 1500, true, true);
+        sweep_safe_loot(&mut s, wd, ce, sc, pb_amax, pb_dmax, all_healers, true, true, 1500);
+        while s.lv < lv_goal_mid && s.exp >= 190 && s.atk + 10 <= 928 && s.def + 10 <= pb_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
+            if !shop_action(&mut s, wd, ce, sc, SHOP_B7F, &[0]) { break; }
+        }
+    }
     let krk = needed_rks_now(&s);
     let pb_tune_amax = if pb_amax <= 891 { 891.max(s.atk) } else { 928 };
     let _ = tune_stats(&mut s, wd, ce, sc, pb_amax, pb_tune_amax, 971, pb_dmax, lv_goal_mid, 200, krk);
@@ -2962,21 +3044,14 @@ pub fn solve_sage_wr(
         let pb_a2 = 893.max(s.atk);
         let _ = tune_stats(&mut s, wd, ce, sc, pb_amax, pb_a2, 971, pb_dmax, lv_goal_mid, 200, krk);
     }
-    // If defer_rw_sd deferred optional redWizards from Stage B/C/D (+455..+168 dmg), sweep them RIGHT HERE at A>=895 (+80 dmg!)
-    // so Stage F STILL receives 100% of their EXP (+12,000 HP FREE with ZERO LV loss!!)!
     if g.defer_rw_sd && s.atk >= 890 {
-        let cur_ae_rw = s.atk;
-        let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_rw, cur_ae_rw, pb_dmax, all_healers, true, true, true, 400, false, |_, _, _| false);
+        let cur_ae_rw = pb_amax.max(s.atk);
+        let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_rw, cur_ae_rw, pb_dmax, all_healers, true, true, true, 1500, false, |_, _, _| false);
     }
 
     // base23(10,7)&(8,7) poisonBats mandatorily block base23(1,1) -> base24(1,11) N354 (+3 AGI -> 19)!
-    // When weak_rs_superchain==true, KEEP e_rs PROTECTED so base23(3,7) RS is bypassed via base23(4,1) YD & harvested in SC_W4 (+683,892 HP!!)!
-    let b24_prot = if g.weak_rs_superchain {
-        let _ = ensure_keys(&mut s, wd, ce, sc, 1, 0);
-        all_healers & !bit(e_sr) & !bit(e_pb) & !bit(e_ps)
-    } else {
-        all_healers & !bit(e_sr) & !bit(e_pb) & !bit(e_ps) & !bit(e_rs)
-    };
+    // NOTE: base23(3,7) RS MUST be killed in Stage E (it guards base23(3,5) greenKey!); in weak_rs_superchain, base20(8,10) & base21(10,11) 2x RS are spared for SC_W4!
+    let b24_prot = all_healers & !bit(e_sr) & !bit(e_pb) & !bit(e_ps) & !bit(e_rs);
     let _ = go_cell(&mut s, ce, sc, wd.f_base23, 1, 1, false, 928, pb_dmax, b24_prot, false, false, false, 20_000);
     if s.floor as usize == wd.f_base24 {
         if go_cell(&mut s, ce, sc, wd.f_base24, 1, 11, true, 928, pb_dmax, b24_prot, false, false, false, 20_000) {
@@ -3012,112 +3087,87 @@ pub fn solve_sage_wr(
         let _ = ensure_keydoor(&mut s, wd, ce, sc, 4);
     }
     let _ = ensure_keys(&mut s, wd, ce, sc, 2, 0);
+    // Grab base20(2,8..10) RKs & kill base17(2,1)+(3,3) steelRocks BEFORE poisonBat sweep (ZERO poison steps!)
+    if g.defer_ps_to_1341 && !s.poison {
+        for &(rx, ry) in &[(2usize, 8usize), (2, 9), (2, 10)] {
+            if s.get_block(wd.f_base20, rx, ry) == 23 {
+                let _ = go_cell(&mut s, ce, sc, wd.f_base20, rx, ry, false, 928, pb_dmax, all_healers, false, false, false, 15_000);
+            }
+        }
+        for &(sx, sy) in &[(2usize, 1usize), (3, 3)] {
+            if s.get_block(wd.f_base17, sx, sy) != 0 {
+                if go_cell(&mut s, ce, sc, wd.f_base17, sx, sy, true, 928, pb_dmax, all_healers & !bit(e_sr), false, false, false, 15_000) {
+                    let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base17, sx, sy, MODE_AUTO, true);
+                }
+            }
+        }
+        // Sweep ALL safe steelRocks RIGHT HERE while !s.poison (eliminates ~120 poison steps in Stage F = +2,400 HP FREE!)
+        // Keep max_d = s.def so blueGem pickup never shifts Stage E/F DEF mod-3 alignment!
+        let (cur_ae_sr, cur_de_sr) = (s.atk, s.def);
+        let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_sr, cur_ae_sr, cur_de_sr, all_healers & !bit(e_sr), true, true, true, 1500, false, |f, x, _| f == wd.f_base24 && x >= 2);
+        let se_pre_a = 891.max(s.atk);
+        sweep_safe_loot(&mut s, wd, ce, sc, se_pre_a, pb_dmax, all_healers, true, true, 8000);
+    }
     // First sweep poisonBats WITHOUT killing any optional poisonSkeletons!
     let k_pb1 = sweep_enemy_type_ex(&mut s, wd, ce, sc, e_pb, 928, pb_dmax, all_healers & !bit(e_pb), true, true, true, true, 15_000, false, |f, _, _| f == wd.f_base24);
-    // For base22(2,6) PB, kill ONLY base22(2,7) PS (opens BOTH (2,6) PB AND (1,10) DK!) — NEVER kill base22(2,5) PS (-719 -> +105 at D=1399 = +3,296 HP FREE!)!
-    if s.get_block(wd.f_base22, 2, 6) != 0 && s.get_block(wd.f_base22, 2, 7) != 0 {
+    // Note: base22(2,6) is PZ (Stage F), NOT PB! Only kill base22(2,7) in Stage E when !defer_ps_to_1341.
+    if !g.defer_ps_to_1341 && s.get_block(wd.f_base22, 2, 6) != 0 && s.get_block(wd.f_base22, 2, 7) != 0 {
         if go_cell(&mut s, ce, sc, wd.f_base22, 2, 7, true, 928, pb_dmax, all_healers & !bit(e_pb) & !bit(e_ps), false, false, false, 15_000) {
             let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base22, 2, 7, MODE_AUTO, true);
         }
     }
     let k_pb = k_pb1 + sweep_enemy_type_ex(&mut s, wd, ce, sc, e_pb, 928, pb_dmax, all_healers & !bit(e_pb) & !bit(e_ps), true, true, true, true, 15_000, false, |f, _, _| f == wd.f_base24);
-    // Grab ONLY base23(7,9) RK while poisoned; DEFER base20(6,8..10) RK to WEAK #1 trigger at D=1204 (-118 vs -719 = +2,404 HP!)
-    // and DEFER base22(1,1) RK to Stage I/POST_E336 (D>=1399, +105 vs -719 = +3,296 HP!) when defer_ps_to_1341==true!
+    // Grab ONLY base23(7,9) RK while poisoned; DEFER base20(6,8..10) RK to WEAK #1 trigger at D=1204 (-125 vs -724 = +2,396 HP!)
+    // and DEFER base22(1,1) RK to Stage F/POST_E336 (D=1108/-365 or D=1399/+105!) when defer_ps_to_1341==true!
     if s.get_block(wd.f_base23, 7, 9) == 23 {
         let _ = go_cell(&mut s, ce, sc, wd.f_base23, 7, 9, false, 928, pb_dmax, all_healers & !bit(e_sr) & !bit(e_ps), false, false, false, 15_000);
     }
-    for &(rx, ry) in &[(6usize, 8usize), (6, 9), (6, 10)] {
-        if s.get_block(wd.f_base20, rx, ry) == 23 {
-            let _ = go_cell(&mut s, ce, sc, wd.f_base20, rx, ry, false, 928, pb_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
-        }
-    }
-    if s.get_block(wd.f_base22, 1, 1) == 23 {
-        let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 1, false, 928, pb_dmax, all_healers & !bit(e_sr) & !bit(e_ps), false, false, false, 15_000);
-    }
-    if s.poison {
-        // Compute exact spare EXP above Stage F's 570 (3x B7F +3 LV) threshold so defer_ps_to_1341 NEVER loses a single LV!
-        // Pure-optional PSs (base22(8,11),(8,2) & base20(3,9)) deferred to POST_E336 D>=1399 (+105 HEAL vs -724 DMG = +3,316 HP EACH, 0 weakWines!)
-        let mut defer_mask_opt: u8 = 0; // bit 0=b22(8,11), bit 1=b22(8,2), bit 2=b20(3,9), bit 3=b22(8,9)
-        if g.defer_ps_to_1341 {
-            let mut rem_sr_e = 0i32;
-            for f in 0..NUM_FLOORS {
-                if ((s.visited >> f) & 1) == 0 || ((wd.one_way_mask >> f) & 1) != 0 || f == wd.f_base25 { continue; }
-                for ci in 0..FLOOR_CELLS {
-                    if f == wd.f_base24 && (ci % 13) >= 2 { continue; }
-                    let b = s.get_block_cell(f * FLOOR_CELLS + ci) as usize;
-                    if b != 0 && wd.block_cls[b] == CLS_ENEMY && wd.block_enemy[b] as usize == e_sr {
-                        rem_sr_e += wd.enemies[e_sr].exp;
-                    }
-                }
-            }
-            let opt_coords = [
-                (wd.f_base22, 8usize, 11usize),
-                (wd.f_base22, 8, 2),
-                (wd.f_base20, 3, 9),
-                (wd.f_base22, 8, 9),
-            ];
-            let mut rem_ps_other_e = 0i32;
-            for f in 0..NUM_FLOORS {
-                if ((s.visited >> f) & 1) == 0 || ((wd.one_way_mask >> f) & 1) != 0 || f == wd.f_base24 || f == wd.f_base25 { continue; }
-                for ci in 0..FLOOR_CELLS {
-                    let (px, py) = (ci % 13, ci / 13);
-                    if (f == wd.f_base20 && px == 5) || (f == wd.f_base23 && px == 10 && py == 1) { continue; }
-                    if opt_coords.iter().any(|&(of, ox, oy)| of == f && ox == px && oy == py) { continue; }
-                    let b = s.get_block_cell(f * FLOOR_CELLS + ci) as usize;
-                    if b != 0 && wd.block_cls[b] == CLS_ENEMY && wd.block_enemy[b] as usize == e_ps {
-                        rem_ps_other_e += wd.enemies[e_ps].exp;
-                    }
-                }
-            }
-            let mut opt_alive = 0i32;
-            for &(of, ox, oy) in &opt_coords {
-                if s.get_block(of, ox, oy) != 0 { opt_alive += 1; }
-            }
-            let proj_e = s.exp + rem_sr_e + rem_ps_other_e + opt_alive * wd.enemies[e_ps].exp;
-            let max_defer = ((proj_e - 570) / wd.enemies[e_ps].exp).clamp(0, 4) as usize;
-            let mut deferred = 0usize;
-            for (bit_i, &(of, ox, oy)) in opt_coords.iter().enumerate() {
-                if deferred < max_defer && s.get_block(of, ox, oy) != 0 {
-                    defer_mask_opt |= 1u8 << bit_i;
-                    deferred += 1;
-                }
+    if !g.defer_ps_to_1341 {
+        for &(rx, ry) in &[(6usize, 8usize), (6, 9), (6, 10)] {
+            if s.get_block(wd.f_base20, rx, ry) == 23 {
+                let _ = go_cell(&mut s, ce, sc, wd.f_base20, rx, ry, false, 928, pb_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
             }
         }
+        if s.get_block(wd.f_base22, 1, 1) == 23 {
+            let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 1, false, 928, pb_dmax, all_healers & !bit(e_sr) & !bit(e_ps), false, false, false, 15_000);
+        }
+    }
+    if s.poison && !g.defer_ps_to_1341 {
         let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_ps, 928, pb_dmax, all_healers & !bit(e_ps), true, true, true, 10_000, false, |f, x, y| {
-            (f == wd.f_base20 && x == 5)
-                || (f == wd.f_base23 && x == 10 && y == 1)
-                || (f == wd.f_base22 && x == 8 && y == 11 && (defer_mask_opt & 1) != 0)
-                || (f == wd.f_base22 && x == 8 && y == 2 && (defer_mask_opt & 2) != 0)
-                || (f == wd.f_base20 && x == 3 && y == 9 && (defer_mask_opt & 4) != 0)
-                || (f == wd.f_base22 && x == 8 && y == 9 && (defer_mask_opt & 8) != 0)
+            (f == wd.f_base20 && x == 5) || (f == wd.f_base23 && x == 10 && y == 1)
         });
     }
-    if s.poison { let _ = cure_poison(&mut s, wd, ce, sc, all_healers); }
+    // When defer_ps_to_1341==true: KEEP s.poison active straight into Stage F so Stage F's mandatory base22(2,7) & min-EXP PSs
+    // are killed at D=1108 (-365 vs -724 = +5,744 HP FREE!) with ZERO weakWines!
+    let keep_ps_into_f = g.defer_ps_to_1341 && s.poison;
+    if s.poison && !keep_ps_into_f { let _ = cure_poison(&mut s, wd, ce, sc, all_healers); }
     if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
-    for &(rx, ry) in &[(2usize, 8usize), (2, 9), (2, 10)] {
-        if s.get_block(wd.f_base20, rx, ry) == 23 {
-            let _ = go_cell(&mut s, ce, sc, wd.f_base20, rx, ry, false, 928, pb_dmax, all_healers, false, false, false, 15_000);
-        }
-    }
-    // Kill base17(2,1) AND base17(3,3) steelRocks AFTER cure_poison (ZERO poison steps!) so WEAK #2 (live A=528) walks straight to base17(1,4) redKnight (+156k HP!)
-    for &(sx, sy) in &[(2usize, 1usize), (3, 3)] {
-        if s.get_block(wd.f_base17, sx, sy) != 0 {
-            if go_cell(&mut s, ce, sc, wd.f_base17, sx, sy, true, 928, pb_dmax, all_healers & !bit(e_sr), false, false, false, 15_000) {
-                let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base17, sx, sy, MODE_AUTO, true);
+    if !keep_ps_into_f {
+        for &(rx, ry) in &[(2usize, 8usize), (2, 9), (2, 10)] {
+            if s.get_block(wd.f_base20, rx, ry) == 23 {
+                let _ = go_cell(&mut s, ce, sc, wd.f_base20, rx, ry, false, 928, pb_dmax, all_healers, false, false, false, 15_000);
             }
         }
+        // Kill base17(2,1) AND base17(3,3) steelRocks AFTER cure_poison (ZERO poison steps!) so WEAK #2 (live A=528) walks straight to base17(1,4) redKnight (+156k HP!)
+        for &(sx, sy) in &[(2usize, 1usize), (3, 3)] {
+            if s.get_block(wd.f_base17, sx, sy) != 0 {
+                if go_cell(&mut s, ce, sc, wd.f_base17, sx, sy, true, 928, pb_dmax, all_healers & !bit(e_sr), false, false, false, 15_000) {
+                    let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base17, sx, sy, MODE_AUTO, true);
+                }
+            }
+        }
+        let b20_10_9_prot = if g.weak_rs_superchain { all_healers & !bit(e_pb) } else { all_healers & !bit(e_pb) & !bit(e_rs) };
+        let _ = go_cell(&mut s, ce, sc, wd.f_base20, 10, 9, false, 928, pb_dmax, b20_10_9_prot, false, false, false, 15_000);
+        if !g.defer_ps_to_1341 && s.get_block(wd.f_base22, 1, 1) == 23 {
+            let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 3, false, 928, pb_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
+            if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
+            let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 1, false, 928, pb_dmax, all_healers & !bit(e_sr) & !bit(e_ps), false, false, false, 15_000);
+            if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
+        }
+        // Sweep Stage E loot capped at A<=891 so Stage F has maximum B7F +3 LV headroom under 931!
+        let se_max_a = 891.max(s.atk);
+        sweep_safe_loot(&mut s, wd, ce, sc, se_max_a, pb_dmax, all_healers, true, true, 8000);
     }
-    let b20_10_9_prot = if g.weak_rs_superchain { all_healers & !bit(e_pb) } else { all_healers & !bit(e_pb) & !bit(e_rs) };
-    let _ = go_cell(&mut s, ce, sc, wd.f_base20, 10, 9, false, 928, pb_dmax, b20_10_9_prot, false, false, false, 15_000);
-    if !g.defer_ps_to_1341 && s.get_block(wd.f_base22, 1, 1) == 23 {
-        let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 3, false, 928, pb_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
-        if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
-        let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 1, false, 928, pb_dmax, all_healers & !bit(e_sr) & !bit(e_ps), false, false, false, 15_000);
-        if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
-    }
-    // Sweep Stage E loot capped at A<=891 so Stage F has maximum B7F +3 LV headroom under 931!
-    let se_max_a = 891.max(s.atk);
-    sweep_safe_loot(&mut s, wd, ce, sc, se_max_a, pb_dmax, all_healers, true, true, 8000);
     if verbose { eprintln!("    -> poisonBat swept @ D={}: {}", s.def, k_pb); }
     log_stage!("POST_PB");
 
@@ -3130,7 +3180,7 @@ pub fn solve_sage_wr(
     let pz_dmax = 1083 + s.def_critical;
     let pz_dhi = (1083 + s.def_critical).max(1083);
     // Sweep ALL safe steelRocks (-1,021 heal + +14 EXP each!) & cheap fodder BEFORE Stage F B7F +3 LV so E >= 570 (3x190 -> LV=68) or >= 760 (4x190 -> LV=71)!
-    {
+    if !s.poison {
         let cur_af = s.atk;
         let _ = sweep_enemy_type(&mut s, wd, ce, sc, e_sr, cur_af, pz_dmax, all_healers & !bit(e_sr), true, true, true, 1500, false, |f, x, _| f == wd.f_base24 && x >= 2);
         if s.exp < 760 {
@@ -3150,19 +3200,101 @@ pub fn solve_sage_wr(
         }
         c
     };
-    // When defer_ps_to_1341: kill mandatory base22(7,1) PS FIRST at D=pz_dhi (-365 vs -722) so its +15 EXP counts toward Stage F B7F +3 LV!
-    if g.defer_ps_to_1341 && s.get_block(wd.f_base22, 8, 1) != 0 && s.get_block(wd.f_base22, 7, 1) != 0 && count_ww(&s) >= 4 {
+    // When defer_ps_to_1341 && s.poison (carried from Stage E -> ZERO weakWines!):
+    // Tune D -> pz_dhi (1108!) with 0 steps (quickShop!), kill mandatory base22(2,7) PS (-365 vs -724 = +1,436 HP!),
+    // then kill ONLY the minimum Stage F PSs (+base22(1,2) SR = +29 EXP for 1 PS!) to reach 570 EXP -> 3x B7F +3 LV!
+    if g.defer_ps_to_1341 && s.poison {
         let (cur_af_ps0, clv_ps0) = (s.atk, s.lv);
         let krk_ps0 = needed_rks_now(&s);
-        let _ = tune_stats_ex(&mut s, wd, ce, sc, cur_af_ps0, cur_af_ps0, pz_dhi - 2, pz_dmax, clv_ps0, 200, krk_ps0, false);
-        if go_cell(&mut s, ce, sc, wd.f_base22, 7, 1, true, cur_af_ps0, pz_dmax, all_healers & !bit(e_ps), false, false, false, 15_000) {
-            let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base22, 7, 1, MODE_AUTO, true);
+        // Reserve 3*10 = 30 DEF headroom under pz_dmax (1108) -> tune D to pz_dmax - 30 = 1078? No!
+        // WAIT: B7F +3 LV adds +10D each! If we tune D -> 1078 first, 3x B7F adds +30D -> 1108!
+        // At D=1078, PS dmg is -413 (still +311 better than -724!!); OR buy 2x B7F first (380 EXP, LV 59->65, D+20, A+20),
+        // then tune D -> pz_dmax - 10 = 1098 (PS dmg = -381, +343 better than -724!), leaving EXACT +10D/+10A headroom for the 3rd B7F!
+        // Batch ALL B7F +3 LV buys into ONE single walk to base7 (game forbids quickShop while poisoned — saves ~150 ping-pong poison steps = +3,000 HP FREE!)
+        let mut n_b7f_batch = 0usize;
+        {
+            let (mut sim_lv, mut sim_e, mut sim_a, mut sim_d) = (s.lv, s.exp, s.atk, s.def);
+            while sim_lv < lv_goal_mid && sim_e >= 190 && sim_a + 10 <= 921 && sim_d + 10 <= pz_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
+                sim_lv += 3; sim_e -= 190; sim_a += 10; sim_d += 10;
+                n_b7f_batch += 1;
+            }
         }
-        if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
+        if n_b7f_batch > 0 {
+            let _ = shop_action(&mut s, wd, ce, sc, SHOP_B7F, &vec![0i8; n_b7f_batch]);
+        }
+        let need_more_lv = (68 - s.lv).max(0);
+        let b7f_left = (need_more_lv + 2) / 3;
+        let ps_d_cap = (pz_dmax - b7f_left * 10).max(s.def);
+        // CRITICAL: NEVER stop at ps_d_cap - 1 (e.g. 1097 -> +10 = 1107, 1 short of 1108 = -8k HP on PZs!).
+        // If (ps_d_cap - s.def) % 3 == 0, hit ps_d_cap EXACT (1098 -> 1108); else cap at ps_d_cap - 2 (1096 -> 1106 + blueGem = 1108 EXACT!)
+        let ps_d_hi = if (ps_d_cap - s.def) % 3 == 0 { ps_d_cap } else { (ps_d_cap - 2).max(s.def) };
+        let ps_d_lo = (ps_d_hi - 2).max(s.def);
+        let (ca_p, clv_p) = (s.atk, s.lv);
+        // Batch ALL B5F DEF buys into ONE walk to base5 and ALL 3F DEF buys into ONE walk to main3 (exact same gold cost, ~140 fewer poison steps = +2,800 HP FREE!)
+        {
+            let (mut sim_d, mut sim_m, mut sim_3, mut sim_b) = (s.def, s.money, s.shop_3f_times, s.shop_b5f_times);
+            let (mut n_b5, mut n_3f) = (0usize, 0usize);
+            while sim_d < ps_d_lo {
+                let c3 = 20 + sim_3;
+                let cb = 50 + 2 * sim_b;
+                let can_b5 = sim_d + 6 <= ps_d_hi && (s.shops_visited & (1u8 << SHOP_B5F)) != 0;
+                let can_3f = sim_d + 3 <= ps_d_hi && (s.shops_visited & (1u8 << SHOP_3F)) != 0;
+                let prefer_b5 = can_b5 && (!can_3f || cb <= 2 * c3 + 1);
+                if prefer_b5 && sim_m >= cb + 200 {
+                    sim_m -= cb; sim_b += 1; sim_d += 6; n_b5 += 1;
+                } else if can_3f && sim_m >= c3 + 200 {
+                    sim_m -= c3; sim_3 += 1; sim_d += 3; n_3f += 1;
+                } else if can_b5 && sim_m >= cb + 200 {
+                    sim_m -= cb; sim_b += 1; sim_d += 6; n_b5 += 1;
+                } else {
+                    break;
+                }
+            }
+            if n_b5 > 0 { let _ = shop_action(&mut s, wd, ce, sc, SHOP_B5F, &vec![2i8; n_b5]); }
+            if n_3f > 0 { let _ = shop_action(&mut s, wd, ce, sc, SHOP_3F, &vec![2i8; n_3f]); }
+            let _ = (clv_p, krk_ps0);
+        }
+        // 1. Kill mandatory base22(2,7) PS (opens base22(2,6) PZ & base22(1,10) DK!)
+        if s.get_block(wd.f_base22, 2, 7) != 0 {
+            if go_cell(&mut s, ce, sc, wd.f_base22, 2, 7, true, ca_p, ps_d_cap, all_healers & !bit(e_ps), false, false, false, 15_000) {
+                let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base22, 2, 7, MODE_AUTO, true);
+            }
+        }
+        // 2. If still need EXP for the remaining B7F +3 LV (LV -> 68), kill base22(2,5) PS + base22(1,2) SR (+29 EXP for 1 PS!) first, then min optional base22 PSs!
+        let exp_need_f = b7f_left * 190;
+        let b22_sr_amax = 921.max(ca_p);
+        if s.exp < exp_need_f && s.get_block(wd.f_base22, 2, 5) != 0 {
+            if go_cell(&mut s, ce, sc, wd.f_base22, 2, 5, true, b22_sr_amax, ps_d_cap, all_healers & !bit(e_ps), false, false, false, 15_000) {
+                let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base22, 2, 5, MODE_AUTO, true);
+            }
+            if s.get_block(wd.f_base22, 1, 2) != 0 {
+                if go_cell(&mut s, ce, sc, wd.f_base22, 1, 2, true, b22_sr_amax, ps_d_cap, all_healers & !bit(e_sr), false, false, false, 15_000) {
+                    let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base22, 1, 2, MODE_AUTO, true);
+                }
+            }
+            if s.get_block(wd.f_base22, 1, 1) == 23 {
+                let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 1, false, b22_sr_amax, ps_d_cap, all_healers & !bit(e_sr), false, false, false, 15_000);
+            }
+        }
+        for &(pf, px, py) in &[
+            (wd.f_base22, 8usize, 9usize),
+            (wd.f_base22, 8, 11),
+            (wd.f_base22, 8, 2),
+        ] {
+            if s.exp >= exp_need_f { break; }
+            if s.get_block(pf, px, py) != 0 {
+                if go_cell(&mut s, ce, sc, pf, px, py, true, ca_p, ps_d_cap, all_healers & !bit(e_ps), false, false, false, 15_000) {
+                    let _ = goto_and_act(&mut s, wd, ce, sc, pf, px, py, MODE_AUTO, true);
+                }
+            }
+        }
+        // Cure poison IMMEDIATELY after Stage F's 3-4 base22 PS kills so redGem/blueGem/base23(3,3) walks take ZERO poison steps (+4,000..+5,000 HP FREE!)
+        if s.poison { let _ = cure_poison(&mut s, wd, ce, sc, all_healers); }
+        let _ = (cur_af_ps0, clv_ps0);
     }
     let sf_lv_target: i32 = if s.atk + 40 <= 931 && s.exp >= 680 && s.exp < 760 {
         760
-    } else if g.defer_ps_to_1341 && g.stage_f_ps_for_lv68 && s.exp >= 480 && s.exp < 570 {
+    } else if g.defer_ps_to_1341 && g.stage_f_ps_for_lv68 && !s.poison && s.exp >= 480 && s.exp < 570 {
         570
     } else {
         0
@@ -3192,7 +3324,9 @@ pub fn solve_sage_wr(
     // so the +128 EXP from 8x PZ funds a 4th B7F +3 LV (A: 921->931, LV: 68->71, +10A/+10D FREE & +$600 gold saved for PRE_E336!!)!
     // NOTE: PZ(def=951), DK(def=930), redKing, and E336(def=930) ALL give 100% identical max heal at A=931,
     // AND A=931 saves +1,887 raw (+7,548 HP!) on MOTA10 blackMagician AND lets base22(1,9) redGem be grabbed cleanly!
-    let pz_amax_pre = if !g.early_gg23_at_1083 { 921 } else { 931 };
+    // When g.b15_split_c==true (atk_e336_930 mode!): cap A at 930 (not 931!) so sword5 -> 980 -> weak_atk=490 -> Stage K lands on A=1048 EXACT (+1 DEF = +14,243 HP!)
+    let sf_a_top = if g.b15_split_c { 930 } else { 931 };
+    let pz_amax_pre = if !g.early_gg23_at_1083 { 921 } else { sf_a_top };
     // Drain ALL EXP into B7F +3 LV (+10A/+10D) FIRST while A + 10 <= pz_amax_pre & D + 10 <= pz_dmax!
     while s.lv < lv_goal_mid && s.exp >= 190 && s.atk + 10 <= pz_amax_pre && s.def + 10 <= pz_dmax && (s.shops_visited & (1u8 << SHOP_B7F)) != 0 {
         if !shop_action(&mut s, wd, ce, sc, SHOP_B7F, &[0]) { break; }
@@ -3200,15 +3334,15 @@ pub fn solve_sage_wr(
     let krk = needed_rks_now(&s);
     // Use max_a = pz_amax_pre so Stage F lands cleanly and ZERO 7F +1 ATK waste (+2 FREE D_vamp!)
     let _ = tune_stats(&mut s, wd, ce, sc, 915.min(pz_amax_pre), pz_amax_pre, if g.early_gg23_at_1083 { pz_dhi } else { 1083 }, pz_dmax, lv_goal_mid, 200, krk);
-    // Grab base22(1,9) redGem (+2 ATK) BEFORE hitting A=931 so base22(1,10) darkKnight is NEVER walled off by redGem protection!
-    if s.get_block(wd.f_base22, 1, 9) == 27 && s.atk + 2 <= 931 {
-        let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 9, false, 931, pz_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
+    // Grab base22(1,9) redGem (+2 ATK) BEFORE hitting A=sf_a_top so base22(1,10) darkKnight is NEVER walled off by redGem protection!
+    if s.get_block(wd.f_base22, 1, 9) == 27 && s.atk + 2 <= sf_a_top {
+        let _ = go_cell(&mut s, ce, sc, wd.f_base22, 1, 9, false, sf_a_top, pz_dmax, all_healers & !bit(e_ps), false, false, false, 15_000);
         if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
     }
-    // Align A to 931 EXACT mod-3 using FREE redGems (+2 each!) before calling tune_stats(931, 931, ...) -> saves +7,548 HP on blackMagician (18,758 vs 20,645 @ A=930!)
-    if g.early_gg23_at_1083 && s.atk < 931 {
+    // Align A to sf_a_top EXACT mod-3 using FREE redGems (+2 each!) before calling tune_stats(sf_a_top, sf_a_top, ...)
+    if g.early_gg23_at_1083 && s.atk < sf_a_top {
         for _ in 0..2 {
-            if (931 - s.atk) % 3 == 0 || s.atk + 2 > 931 { break; }
+            if (sf_a_top - s.atk) % 3 == 0 || s.atk + 2 > sf_a_top { break; }
             let mut tbits = [0u64; 151];
             let mut any = false;
             for f in 0..NUM_FLOORS {
@@ -3228,8 +3362,8 @@ pub fn solve_sage_wr(
     }
     if g.early_gg23_at_1083 && s.get_block(wd.f_base23, 3, 3) == 29 {
         let krk = needed_rks_now(&s);
-        let _ = tune_stats_ex(&mut s, wd, ce, sc, 931, 931, pz_dhi, pz_dmax, lv_goal_mid, 200, krk, false);
-        if s.atk < 930 { let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, pz_dhi, pz_dmax, lv_goal_mid, 200, krk, false); }
+        let _ = tune_stats_ex(&mut s, wd, ce, sc, sf_a_top, sf_a_top, pz_dhi, pz_dmax, lv_goal_mid, 200, krk, false);
+        if s.atk < 930 { let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, sf_a_top, pz_dhi, pz_dmax, lv_goal_mid, 200, krk, false); }
         // Fix exact +2 DEF gap (e.g. D=1106 vs 1108 -> +7,212 HP on base23(3,2) DK!) via 1 free reachable blueGem!
         if s.def + 2 <= pz_dmax {
             let mut tbits = [0u64; 151];
@@ -3342,10 +3476,13 @@ pub fn solve_sage_wr(
     // Helper: MOTA10 (blackMagician -> shield5 +50 DEF, -5 dc)
     let raid_mota10_now = |s: &mut GameState, ce: &mut CombatEngine, sc: &mut SearchScratch, max_a: i32, max_d: i32| {
         if g.skip_mota10 || !s.flag_10f || s.get_block(wd.f_mota10, 6, 1) != 44 || s.items[IT_RED_KEY] < 2 { return; }
-        let _ = ensure_keydoor(s, wd, ce, sc, 7);
-        // main10(2,1..7) are 7 walldoors (each turns into 1 yellowDoor -> 7 YKs exact!)
-        let _ = ensure_keys(s, wd, ce, sc, 7, 0);
-        if s.items[IT_KEYDOOR] >= 7 {
+        // If blackMagician(6,4) is still alive, main10's 7 walldoors are still closed (need 7 KD + 7 YK); if already dead, path is open (0 KD/YK)!
+        let m10_unopened = s.get_block(wd.f_mota10, 6, 4) != 0;
+        let need_kd_m10: i16 = if m10_unopened { 7 } else { 0 };
+        let need_yk_m10: i16 = if m10_unopened { 7 } else { 0 };
+        if need_kd_m10 > 0 { let _ = ensure_keydoor(s, wd, ce, sc, need_kd_m10); }
+        if need_yk_m10 > 0 { let _ = ensure_keys(s, wd, ce, sc, need_yk_m10, 0); }
+        if s.items[IT_KEYDOOR] >= need_kd_m10 && s.items[IT_YELLOW_KEY] >= need_yk_m10 {
             if go_cell(s, ce, sc, wd.f_main10, 1, 1, true, max_a, max_d, all_healers, false, true, false, 20_000) {
                 if s.get_block(wd.f_main10, 1, 1) == 330 {
                     let _ = goto_and_act(s, wd, ce, sc, wd.f_main10, 1, 1, MODE_KEYDOOR, true);
@@ -3378,12 +3515,12 @@ pub fn solve_sage_wr(
         }
         if s.poison { let _ = cure_poison(&mut s, wd, ce, sc, all_healers); }
         if s.weak { let _ = cure_weak(&mut s, wd, ce, sc, all_healers); }
-        // Step SC1b: If sc_dtrig >= 1200, kill base24(10,6) redKing (+69,003!) at A=930..931, D=1200..sc_dtrig BEFORE raising A!
-        if sc_dtrig >= 1200 && s.get_block(wd.f_base24, 10, 6) != 0 {
+        // Step SC1b: If sc_dtrig >= 1134, kill base24(10,6) redKing (-7,452..-69,003!) at A=930..931, D=sc_dtrig BEFORE raising A!
+        if sc_dtrig >= 1134 && s.get_block(wd.f_base24, 10, 6) != 0 {
             let krk = needed_rks_now(&s);
-            let rk_t_dmax = (1200 + s.def_critical).min(sc_dtrig.max(1200));
-            let _ = tune_stats(&mut s, wd, ce, sc, 930, 931, 1200, rk_t_dmax, lv_goal_mid, 1250, krk);
-            let rk_sc_dlim = (1200 + s.def_critical).min(sc_dtrig.max(1200));
+            let rk_t_dmax = (1200 + s.def_critical).min(sc_dtrig);
+            let _ = tune_stats(&mut s, wd, ce, sc, 930, 931, sc_dtrig.min(rk_t_dmax), rk_t_dmax, lv_goal_mid, 1250, krk);
+            let rk_sc_dlim = (1200 + s.def_critical).min(sc_dtrig);
             if go_cell(&mut s, ce, sc, wd.f_base24, 10, 6, true, 931, rk_sc_dlim, all_healers & !bit(e_kg), false, false, false, 20_000) {
                 let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base24, 10, 6, MODE_AUTO, true);
                 let _ = go_cell(&mut s, ce, sc, wd.f_base24, 1, 1, false, 931, rk_sc_dlim, all_healers, false, false, false, 20_000);
@@ -3695,6 +3832,17 @@ pub fn solve_sage_wr(
                             let _ = go_cell(&mut s, ce, sc, wd.f_base10, bx, by, false, weak_amax, weak_dmax, all_healers & !bit(e_so), false, false, false, 15_000);
                         }
                     }
+                    // Immediately kill base10(8,5) soldier & grab base10(8..9,3..4) 4x redPotion in the SAME base10 visit (saves 4 lava hits = +800 HP FREE!)
+                    if s.get_block(wd.f_base10, 8, 5) != 0 {
+                        if go_cell(&mut s, ce, sc, wd.f_base10, 8, 5, true, weak_amax, weak_dmax, all_healers & !bit(e_so), false, false, false, 15_000) {
+                            let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base10, 8, 5, MODE_AUTO, true);
+                        }
+                    }
+                    for &(px, py) in &[(8usize, 4usize), (9, 4), (8, 3), (9, 3)] {
+                        if s.get_block(wd.f_base10, px, py) == 31 {
+                            let _ = go_cell(&mut s, ce, sc, wd.f_base10, px, py, false, weak_amax, weak_dmax, all_healers & !bit(e_so), false, false, false, 15_000);
+                        }
+                    }
                 }
             }
             let k_w_so = sweep_enemy_type_ex(&mut s, wd, ce, sc, e_so, weak_amax, weak_dmax, all_healers & !bit(e_so) & !bit(e_ps), true, true, true, true, 15_000, false, |_, _, _| false);
@@ -3821,7 +3969,12 @@ pub fn solve_sage_wr(
         1400 + s.def_critical
     };
     let m10_d_min = if m10_mode && m10_still_pending2 {
-        if m10_d_cap >= 1399 { 1399 } else { 1392.min(m10_d_cap) }
+        1392.min(m10_d_cap)
+    } else {
+        1399
+    };
+    let m10_d_pref = if m10_mode && m10_still_pending2 {
+        1399.min(m10_d_cap)
     } else {
         1399
     };
@@ -3832,7 +3985,9 @@ pub fn solve_sage_wr(
         + if g.grab_mota6_def && s.get_block(wd.f_mota6, 4, 7) == 19 { 1 } else { 0 }
         + if g.grab_mota6_atk && s.get_block(wd.f_mota6, 8, 7) == 19 { 1 } else { 0 }
         - (s.get_block(wd.f_base22, 1, 1) == 23) as i16).max(2);
-    let kg_e336 = 0;
+    let kg_e336 = if m10_mode && m10_still_pending2 {
+        (7 - s.items[IT_KEYDOOR]).max(0) as i32 * 150 + (7 - s.items[IT_YELLOW_KEY]).max(0) as i32 * 20
+    } else { 0 };
     // Sell ONLY truly surplus keys (NEVER sell keys still needed for MOTA7, base15 shield4, base25, or deferred MOTA10 -> ZERO key round-trip waste!)
     if ensure_shop_floor(&mut s, wd, ce, sc) && (s.shops_visited & (1u8 << SHOP_ACQ)) != 0 {
         let keep_bk_e336: i16 = (s.get_block(wd.f_mota7, 6, 5) == 18) as i16
@@ -3847,12 +4002,12 @@ pub fn solve_sage_wr(
     }
     // FIRST spend GOLD ONLY (allow_exp_def=false) so ALL EXP is preserved for B7F +3 LV (+10A/+10D/+750 HP) after sword5 (A=980 -> 1048)!
     let e336_dtight = if m10_mode && m10_still_pending2 { m10_d_cap } else { 1401.min(e336_dmax2) };
-    let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_min, e336_dtight, 99, kg_e336, keep_rk_e336_2, false);
-    if s.def < m10_d_min {
-        let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_min, e336_dmax2, 99, kg_e336, keep_rk_e336_2, false);
+    let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_pref, e336_dtight, 99, kg_e336, keep_rk_e336_2, false);
+    if s.def < m10_d_pref {
+        let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_pref, e336_dmax2, 99, kg_e336, keep_rk_e336_2, false);
     }
-    if s.def < m10_d_min {
-        let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_min, e336_dtight, 99, kg_e336, keep_rk_e336_2, true);
+    if s.def < m10_d_pref {
+        let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_pref, e336_dtight, 99, kg_e336, keep_rk_e336_2, true);
     }
     if s.def < m10_d_min {
         let _ = tune_stats_ex(&mut s, wd, ce, sc, 930, 931, m10_d_min, e336_dmax2, 99, kg_e336, keep_rk_e336_2, true);
@@ -4101,8 +4256,34 @@ pub fn solve_sage_wr(
             }
             if s.atk >= 527 && s.def >= 722 {
                 let _ = ensure_keys(&mut s, wd, ce, sc, 1, 0);
-                let k_w_rk = sweep_enemy_type(&mut s, wd, ce, sc, e_rk, wk2_amax, wk2_dmax, wk2_prot & !bit(e_ps), true, true, true, 15_000, false, |_, _, _| false);
-                if verbose { eprintln!("    -> WEAK Sweep #2 @ live(A={},D={}): redKnights={}", s.atk, s.def, k_w_rk); }
+                // Sweep base20 & base17 RKs FIRST, then base15 RKs LAST so WEAK #2 ends standing on base15 upper half!
+                // Immediately grabs base15(11,3) shield4 + (9,3..5) YKs BEFORE curing Weak -> eliminates the entire 5-lava repeat trip (+1,000 HP FREE!!)!
+                let k_w_rk1 = sweep_enemy_type(&mut s, wd, ce, sc, e_rk, wk2_amax, wk2_dmax, wk2_prot & !bit(e_ps), true, true, true, 15_000, false, |f, _, _| f == wd.f_base15);
+                // If standing on base17 after killing base17(1,4) RK, grab base17(1,6) YK + (2,6) bluePotion in the SAME visit (saves 2-4 lava hits = +400..+800 HP!)
+                if s.floor as usize == wd.f_base17 {
+                    for &(gx, gy) in &[(1usize, 6usize), (2, 6)] {
+                        if s.get_block(wd.f_base17, gx, gy) != 0 {
+                            let _ = go_cell(&mut s, ce, sc, wd.f_base17, gx, gy, false, wk2_amax, wk2_dmax, all_healers, false, false, false, 5000);
+                        }
+                    }
+                }
+                let k_w_rk2 = sweep_enemy_type(&mut s, wd, ce, sc, e_rk, wk2_amax, wk2_dmax, wk2_prot & !bit(e_ps), true, true, true, 15_000, false, |_, _, _| false);
+                if verbose { eprintln!("    -> WEAK Sweep #2 @ live(A={},D={}): redKnights={}+{}", s.atk, s.def, k_w_rk1, k_w_rk2); }
+                let m10_rk_wk2_end: i16 = if !g.skip_mota10 && s.flag_10f && s.get_block(wd.f_mota10, 6, 1) == 44 { 2 } else { 0 };
+                if s.floor as usize == wd.f_base15
+                    && s.get_block(wd.f_base15, 11, 3) == 42
+                    && s.items[IT_RED_KEY] >= 3 + m10_rk_wk2_end
+                    && s.items[IT_YELLOW_KEY] >= 2
+                    && s.items[IT_BLUE_KEY] >= 1
+                {
+                    let s4_dlim = (1498 + s.def_critical - s.weak_def).max(s.def + 40);
+                    let _ = go_cell(&mut s, ce, sc, wd.f_base15, 11, 3, false, 1198, s4_dlim, all_healers & !bit(e_rg) & !bit(e_rk), true, false, false, 15_000);
+                    for &(kx, ky) in &[(9usize, 5usize), (9, 4), (9, 3)] {
+                        if s.get_block(wd.f_base15, kx, ky) != 0 {
+                            let _ = go_cell(&mut s, ce, sc, wd.f_base15, kx, ky, false, 1198, s4_dlim, all_healers, false, false, false, 15_000);
+                        }
+                    }
+                }
             }
             let _ = cure_weak(&mut s, wd, ce, sc, all_healers);
         }
@@ -4191,6 +4372,19 @@ pub fn solve_sage_wr(
         raid_mota6(&mut s, ce, sc, false, 1048, dlim, k_prot);
     }
     let v_dmax = 1498 + s.def_critical;
+    // Kill base17(3,3) steelRock AND immediately grab base17(5,3)+(5,4) 2x redPotion in the SAME base17 visit
+    // -> eliminates a 2nd crossing of base17(6,1)+(1,2) lava (+400 HP FREE!)!
+    if s.get_block(wd.f_base17, 3, 3) != 0 {
+        let cur_a_b17 = s.atk;
+        if go_cell(&mut s, ce, sc, wd.f_base17, 3, 3, true, cur_a_b17, v_dmax, k_prot, false, false, false, 1500) {
+            let _ = goto_and_act(&mut s, wd, ce, sc, wd.f_base17, 3, 3, MODE_AUTO, true);
+            for &(px, py) in &[(5usize, 3usize), (5, 4)] {
+                if s.get_block(wd.f_base17, px, py) == 31 {
+                    let _ = go_cell(&mut s, ce, sc, wd.f_base17, px, py, false, cur_a_b17, v_dmax, k_prot, false, false, false, 1500);
+                }
+            }
+        }
+    }
     // Keep optional redGems untouched while sweeping fodder/loot so B7F +3 LV lands cleanly under 1048 and we hit A=1048 EXACT (+2 base25 = 1050 Vamp!)
     let cur_ak_loot = s.atk;
     sweep_fodder(&mut s, wd, ce, sc, cur_ak_loot, v_dmax, k_prot, 1500, true, true);
@@ -4239,7 +4433,8 @@ pub fn solve_sage_wr(
     if ensure_shop_floor(&mut s, wd, ce, sc) {
         let need_b = if s.get_block(wd.f_mota7, 6, 5) == 18 { 1 } else { 0 };
         let need_y = 1 + if s.get_block(wd.f_mota7, 6, 7) == 16 { 1 } else { 0 };
-        let need_y_sell = need_y + if g.grab_b24_lvup && s.get_block(wd.f_base24, 6, 11) == 320 { 4 } else { 0 };
+        let b14_yk_res: i16 = if s.get_block(wd.f_base14, 1, 6) == 32 || s.get_block(wd.f_base14, 3, 6) == 31 { 1 } else { 0 };
+        let need_y_sell = need_y + b14_yk_res + if g.grab_b24_lvup && s.get_block(wd.f_base24, 6, 11) == 320 { 4 } else { 0 };
         if (s.shops_visited & (1u8 << SHOP_ACQ)) != 0 {
             if s.items[IT_RED_KEY] > 0 { let n = s.items[IT_RED_KEY] as usize; let _ = shop_action(&mut s, wd, ce, sc, SHOP_ACQ, &vec![2i8; n]); }
             if s.items[IT_BLUE_KEY] > need_b { let n = (s.items[IT_BLUE_KEY] - need_b) as usize; let _ = shop_action(&mut s, wd, ce, sc, SHOP_ACQ, &vec![1i8; n]); }
@@ -4328,6 +4523,19 @@ pub fn solve_sage_wr(
         let kg_kd2 = if s.items[IT_KEYDOOR] == 0 { 150 } else { 0 };
         let cur_a_k = s.atk.max(1048);
         let _ = tune_stats(&mut s, wd, ce, sc, cur_a_k, cur_a_k, pre_v_dmin, pre_v_dmax, 99, kg_kd2, 0);
+        // Only sell the 1 reserved base14 YK (+$10) if it actually unlocks one more 3F/B5F DEF buy (+42k HP!);
+        // otherwise keep it to grab base14(1,6)+(3,6) (+2,200 HP) with ZERO $20 round-trip waste!
+        let c3_chk = 20 + s.shop_3f_times;
+        let cb_chk = 50 + 2 * s.shop_b5f_times;
+        if s.def < pre_v_dmax && s.items[IT_YELLOW_KEY] > need_y && (s.shops_visited & (1u8 << SHOP_ACQ)) != 0 {
+            let ex_y = (s.items[IT_YELLOW_KEY] - need_y) as i32;
+            if (s.money < c3_chk + kg_kd2 && s.money + ex_y * 10 >= c3_chk + kg_kd2)
+                || (s.money < cb_chk + kg_kd2 && s.money + ex_y * 10 >= cb_chk + kg_kd2)
+            {
+                let _ = shop_action(&mut s, wd, ce, sc, SHOP_ACQ, &vec![0i8; ex_y as usize]);
+                let _ = tune_stats(&mut s, wd, ce, sc, cur_a_k, cur_a_k, pre_v_dmin, pre_v_dmax, 99, kg_kd2, 0);
+            }
+        }
         // Spend ALL leftover EXP on DEF with EXACT coin-change (20E->+2D & 50E->+5D have identical 0.100 D/E!):
         // First strip 20E until (E/10)%5 == 0 (for any E>=40, 50a+20b hits EVERY multiple of 10 with ZERO wasted 10E -> +14,243 HP!).
         while s.def + 2 <= pre_v_dmax && s.exp >= 40 && (s.exp / 10) % 5 != 0 && (s.shops_visited & (1u8 << SHOP_7F)) != 0 {
@@ -4347,23 +4555,27 @@ pub fn solve_sage_wr(
         let _ = ensure_keydoor(&mut s, wd, ce, sc, 1);
         let _ = ensure_keys(&mut s, wd, ce, sc, need_y, need_b);
         let kg_kd3 = if s.items[IT_KEYDOOR] == 0 { 150 } else { 0 };
-        // SURPLUS-GOLD PHASE TRANSITION (once D >= 1497 -> Vamp MAXED at 1499+!!):
-        // At 11.1 HP/$1 (vs 237 HP/$1), grab base14(1,6)+(3,6) potions (+2,200 HP for $20!) & base15(5,3..5) 3x rP (+1,800 HP for $80!) BEFORE 3F HP!
-        if s.def >= 1497 && s.atk >= 1048 {
+        // SURPLUS-GOLD & DEAD-CASH POTION HARVEST (+2,200..+5,600 HP FREE!):
+        // Whenever D >= 1497 (Vamp maxed) OR leftover cash < c3/cb (dead cash that cannot buy any more DEF!),
+        // spend $20/$80 on high-value zero-lava potions (base14(1,6)+(3,6) = +2,200 HP for $20; main4(2,4) = +1,600 HP for $20; base15(5,3..5) = +800..+1,800 HP for $80)!
+        let c3_k = 20 + s.shop_3f_times;
+        let cb_k = 50 + 2 * s.shop_b5f_times;
+        let can_buy_more_def = s.def < pre_v_dmax && (s.money >= c3_k + kg_kd3 || s.money >= cb_k + kg_kd3);
+        if (s.def >= 1497 || !can_buy_more_def) && s.atk >= 1048 {
             if (s.get_block(wd.f_base14, 1, 6) == 32 || s.get_block(wd.f_base14, 3, 6) == 31) && (s.items[IT_YELLOW_KEY] > need_y || s.money >= 20 + kg_kd3) {
                 let _ = ensure_keys(&mut s, wd, ce, sc, need_y + 1, need_b);
                 let _ = go_cell(&mut s, ce, sc, wd.f_base14, 1, 6, false, 1198, pre_v_dmax, k_prot, false, false, false, 5000);
                 let _ = go_cell(&mut s, ce, sc, wd.f_base14, 3, 6, false, 1198, pre_v_dmax, k_prot, false, false, false, 5000);
+            }
+            if s.get_block(wd.f_main4, 2, 4) == 32 && (s.items[IT_YELLOW_KEY] > need_y || s.money >= 20 + kg_kd3) {
+                let _ = ensure_keys(&mut s, wd, ce, sc, need_y + 1, need_b);
+                let _ = go_cell(&mut s, ce, sc, wd.f_main4, 2, 4, false, 1198, pre_v_dmax, k_prot, false, false, false, 5000);
             }
             if s.get_block(wd.f_base15, 5, 5) == 31 && (s.items[IT_BLUE_KEY] > need_b || s.money >= 80 + kg_kd3) {
                 let _ = ensure_keys(&mut s, wd, ce, sc, need_y, need_b + 1);
                 for &py in &[5usize, 4, 3] {
                     let _ = go_cell(&mut s, ce, sc, wd.f_base15, 5, py, false, 1198, pre_v_dmax, k_prot, false, false, false, 5000);
                 }
-            }
-            if s.get_block(wd.f_main4, 2, 4) == 32 && (s.items[IT_YELLOW_KEY] > need_y || s.money >= 20 + kg_kd3) {
-                let _ = ensure_keys(&mut s, wd, ce, sc, need_y + 1, need_b);
-                let _ = go_cell(&mut s, ce, sc, wd.f_main4, 2, 4, false, 1198, pre_v_dmax, k_prot, false, false, false, 5000);
             }
             let _ = ensure_shop_floor(&mut s, wd, ce, sc);
         }
@@ -4483,18 +4695,20 @@ pub fn run_sage_wr_optimize(wd: Arc<WorldData>, prefix_path: &str, trials: usize
         }
     }
     // Targeted high-leverage WR diagnostics!
-    // (lbl, dps, sfps, b24lv, lm6a, m10)
-    let lever_tests: Vec<(&str, bool, bool, bool, bool, bool)> = vec![
-        ("std+clean",           false, false, false, false, false),
-        ("smart_dps",           true,  true,  false, false, false),
-        ("smart_dps+b24lv",     true,  true,  true,  false, false),
-        ("std+b24lv",           false, false, true,  false, false),
-        ("smart_dps+m10",       true,  false, false, false, true),
-        ("std+m10",             false, false, false, false, true),
+    // (lbl, a930, m10, drw, b24lv, dps, sf68, lm6)
+    let lever_tests: Vec<(&str, bool, bool, bool, bool, bool, bool, bool)> = vec![
+        ("std+clean",        false, false, false, false, false, false, false),
+        ("std+dps",          false, false, false, false, true,  false, false),
+        ("std+drw",          false, false, true,  false, false, false, false),
+        ("std+dps+drw",      false, false, true,  false, true,  false, false),
+        ("std+930+dps+drw",  true,  false, true,  false, true,  false, false),
+        ("std+dps+drw+m10",  false, true,  true,  false, true,  true,  false),
+        ("std+930+dps+m10",  true,  true,  true,  false, true,  true,  false),
+        ("std+930+b24lv",    true,  false, true,  true,  true,  false, false),
     ];
-    for &(lbl, dps, sfps, b24lv, lm6a, m10) in &lever_tests {
+    for &(lbl, a930, m10, drw, b24lv, dps, sf68, lm6) in &lever_tests {
         let mut gg = def_g.clone();
-        gg.b15_split_c = false;
+        gg.b15_split_c = a930;
         gg.early_b21_in_c = false;
         gg.s0_pre_b6_lv = 3;
         gg.bg_at_lv3 = false;
@@ -4502,12 +4716,12 @@ pub fn run_sage_wr_optimize(wd: Arc<WorldData>, prefix_path: &str, trials: usize
         gg.yk_all_at_lv3 = false;
         gg.defer_mota10_after_s5 = m10;
         gg.save_b15_rk_for_weak = true;
-        gg.late_mota6_atk = lm6a;
+        gg.late_mota6_atk = lm6;
         gg.defer_ps_to_1341 = dps;
         gg.b24_early_dk_at_pb = true;
         gg.defer_wk_s0 = true;
-        gg.defer_rw_sd = false;
-        gg.stage_f_ps_for_lv68 = sfps;
+        gg.defer_rw_sd = drw;
+        gg.stage_f_ps_for_lv68 = sf68;
         gg.weak_rs_superchain = false;
         gg.early_gg23_at_1083 = true;
         gg.grab_b24_lvup = b24lv;

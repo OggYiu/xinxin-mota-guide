@@ -45,17 +45,17 @@ while (i < decodedRoute.length) {
 const dt = (performance.now() - t0).toFixed(1);
 
 assert.equal(stepIdx, guide.steps.length, 'Did not validate every guide step');
-assert.equal(engine.hp, 41674295, `Expected 41,674,295 HP, got ${engine.hp}`);
+assert.equal(engine.hp, 41688615, `Expected 41,688,615 HP, got ${engine.hp}`);
 assert.equal(engine.lv, 75, `Expected LV 75, got ${engine.lv}`);
 assert.equal(engine.atk, 1051, `Expected ATK 1051, got ${engine.atk}`);
 assert.equal(engine.def, 1492, `Expected DEF 1492, got ${engine.def}`);
 assert.equal(engine.agi, 20, `Expected AGI 20, got ${engine.agi}`);
-assert.equal(engine.money, 56, `Expected Money 56, got ${engine.money}`);
+assert.equal(engine.money, 45, `Expected Money 45, got ${engine.money}`);
 assert.equal(engine.exp, 10, `Expected EXP 10, got ${engine.exp}`);
 assert.equal(engine.won, true, 'Expected won === true');
 assert.equal(engine.ending, '贤者之证（最高血量）');
-assert.equal(engine.shop3fTimes, 161, 'Expected 3F shop times === 161');
-assert.equal(engine.shopB5fTimes, 157, 'Expected B5F shop times === 157');
+assert.equal(engine.shop3fTimes, 163, 'Expected 3F shop times === 163');
+assert.equal(engine.shopB5fTimes, 156, 'Expected B5F shop times === 156');
 
 // Verify cached Phase jumps (cold + warm), 0 false-alarm guardrails, AND Copy-on-Write snapshot immutability!
 const gCtrl = new OptimalPathGuide(engine, guide, decodedRoute);
@@ -82,7 +82,7 @@ for (let si = 0; si < guide.steps.length; si++) {
   assert.equal(gr.status, 'ok', `Guardrail false alarm before Sage step ${si + 1} (${guide.steps[si].title}): ${gr.detail}`);
   gCtrl.executeNextStep();
 }
-assert.equal(engine.hp, 41674295, 'executeNextStep full walkthrough HP mismatch');
+assert.equal(engine.hp, 41688615, 'executeNextStep full walkthrough HP mismatch');
 
 // Verify Copy-on-Write snapshot does NOT mutate cached Phase 1 when hero plays & mutates tiles!
 gCtrl.jumpToPhase(0);
