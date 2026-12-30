@@ -1,5 +1,5 @@
 // Exact 1:1 port of 新新魔塔 Ver 1.1 Speedy Mode deterministic Markov-chain combat simulator
-// Verified 0-HP discrepancy across all 57 floors (38,931,109 HP champion route).
+// Verified 0-HP discrepancy across all 57 floors (41,674,295 HP champion route).
 
 export function jsRound(x) {
   return Math.floor(x + 0.5);

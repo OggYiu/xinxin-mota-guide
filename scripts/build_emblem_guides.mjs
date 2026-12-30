@@ -52,13 +52,80 @@ const MAJOR_ITEMS = new Set([
   'sword1', 'sword2', 'sword3', 'sword4', 'sword5',
   'shield1', 'shield2', 'shield3', 'shield4', 'shield5',
   'superPotion', 'poisonWine', 'weakWine', 'shoes', 'cross', 'pickaxe',
-  'knife', 'greenKey', 'proof_sage', 'proof_brave', 'proof_tyrant', 'Lvupfly',
+  'knife', 'greenKey', 'greenGem', 'bigKey', 'proof_sage', 'proof_brave', 'proof_tyrant', 'Lvupfly',
 ]);
 
 const MAJOR_ENEMIES = new Set([
   'badPrincess', 'badHero', 'vamp', 'E336', 'blackMagician',
   'redKing', 'magicDragon', 'redSwordsman', 'octopus', 'steelRock',
 ]);
+
+const LZ_B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+function lzCompressToBase64(input) {
+  if (input == null) return '';
+  let dict = {}, dictToCreate = {}, c = '', wc = '', w = '';
+  let enlargeIn = 2, dictSize = 3, numBits = 2, data = [], dataVal = 0, dataPos = 0;
+  const writeBits = (val, n) => {
+    for (let k = 0; k < n; k++) {
+      dataVal = (dataVal << 1) | (val & 1);
+      if (dataPos === 5) { dataPos = 0; data.push(LZ_B64.charAt(dataVal)); dataVal = 0; }
+      else dataPos++;
+      val >>= 1;
+    }
+  };
+  const emitW = () => {
+    if (Object.prototype.hasOwnProperty.call(dictToCreate, w)) {
+      if (w.charCodeAt(0) < 256) { writeBits(0, numBits); writeBits(w.charCodeAt(0), 8); }
+      else { writeBits(1, numBits); writeBits(w.charCodeAt(0), 16); }
+      if (--enlargeIn === 0) { enlargeIn = 1 << numBits; numBits++; }
+      delete dictToCreate[w];
+    } else {
+      writeBits(dict[w], numBits);
+    }
+    if (--enlargeIn === 0) { enlargeIn = 1 << numBits; numBits++; }
+  };
+  for (let ii = 0; ii < input.length; ii++) {
+    c = input.charAt(ii);
+    if (!Object.prototype.hasOwnProperty.call(dict, c)) { dict[c] = dictSize++; dictToCreate[c] = true; }
+    wc = w + c;
+    if (Object.prototype.hasOwnProperty.call(dict, wc)) w = wc;
+    else { emitW(); dict[wc] = dictSize++; w = String(c); }
+  }
+  if (w !== '') emitW();
+  writeBits(2, numBits);
+  while (true) {
+    dataVal <<= 1;
+    if (dataPos === 5) { data.push(LZ_B64.charAt(dataVal)); break; }
+    else dataPos++;
+  }
+  const res = data.join('');
+  return res + ['', '===', '==', '='][res.length % 4];
+}
+
+const H5_DIR = { up: 'U', down: 'D', left: 'L', right: 'R' };
+function encodeH5Route(route) {
+  let out = '';
+  let i = 0;
+  while (i < route.length) {
+    const a = route[i];
+    if (H5_DIR[a]) {
+      let run = 1;
+      while (i + run < route.length && route[i + run] === a) run++;
+      out += run === 1 ? H5_DIR[a] : `${H5_DIR[a]}${run}`;
+      i += run;
+      continue;
+    }
+    if (a.startsWith('choices:')) out += 'C' + a.slice(8);
+    else if (a === 'no') out += 'N';
+    else if (a.startsWith('fly:')) out += 'F' + a.slice(4) + ':';
+    else if (a.startsWith('shop:')) out += 'S' + a.slice(5) + ':';
+    else if (a.startsWith('turn:')) out += 't' + H5_DIR[a.slice(5)] + ':';
+    else if (a.startsWith('key:')) out += 'K' + a.slice(4);
+    else throw new Error(`Unknown action for h5route: ${a}`);
+    i++;
+  }
+  return lzCompressToBase64(out);
+}
 
 const SHOP_NPC_COORDS = new Map([
   ['main3:4,8', 'moneyShop3F'],
@@ -144,14 +211,16 @@ function npcTitle(f, x, y, before, after) {
   }
   if (f === 'main0' && x === 9 && y === 2) return '升级【勇者之证 Lv2】（花费 $500）';
   if (f === 'main1' && x === 2 && y === 2) return '升级【霸者之证 Lv2】！';
+  if (f === 'main15' && x === 9 && y === 1) return '升级【贤者之证 Lv3】（最高级）！';
   if (f === 'main19' && x === 5 && y === 1) return '升级【霸者之证 Lv3】（花费 100 EXP）！';
   if (f === 'base2' && x === 6 && y === 6) {
     if (after.npcb2times === 1) return '获取【神秘之钥】→ 开启 main17 魔塔入口';
     return '交验徽章 → 开启 B3F 阶梯';
   }
   if (f === 'base7' && x === 4 && y === 8) return 'B7F 老人：获取 10×随意门！';
+  if (f === 'base7' && x === 11 && y === 9) return '升级【贤者之证 Lv2】！';
   if (f === 'base9' && x === 1 && y === 1) return 'B9F 医生：解毒 ($100)';
-  if (f === 'base14' && x === 2 && y === 11) return '升级【勇者之证 Lv3】！';
+  if (f === 'base14' && (x === 2 || x === 3) && y === 11) return '升级【勇者之证 Lv3】！';
   if (f === 'base16' && x === 1 && y === 7) return '购买【魔法护符】($700)';
   if (f === 'base17' && x === 1 && y === 11) return 'B17F 老人：打听 10F 密道';
   if (f === 'base18' && x === 4 && y === 8) return 'B18F 老人：开启 10F 密道开关（MOTA10）';
@@ -161,6 +230,66 @@ function npcTitle(f, x, y, before, after) {
 }
 
 const EMBLEM_CONFIGS = [
+  {
+    key: 'sage',
+    name: '贤者之证',
+    ending: '贤者之证（最高血量）',
+    routeFile: 'route_optimal.json',
+    outFile: 'guide_steps.json',
+    h5routeFile: 'route_optimal.h5route',
+    writeH5Route: true,
+    expected: { hp: 41674295, lv: 75, atk: 1051, def: 1492, agi: 20, money: 56, exp: 10 },
+    phaseDefs: [
+      {
+        id: 0, title: '阶段 1 · 主塔极限开荒与假公主', shortTitle: '主塔开荒',
+        subtitle: 'Beam-DP 仅 2 血瓶 → main20 假公主 & 锄头',
+        summary: '采用 Exact Beam-DP 极限开荒，仅买 2 次前期血瓶并延后拿铁盾（保留 25 防御临界！），速通 15F 钥匙收购商与 18F 长剑，击败 20F 假公主取回锄头。',
+        guardrail: '保留主塔低盾临界（dc=25）并压攻 ≤ 246，为后期贤者多轮高防临界吸血腾出巨大空间！',
+      },
+      {
+        id: 1, title: '阶段 2 · 密道取证：贤者 Lv1', shortTitle: '贤者 Lv1',
+        subtitle: 'B2F 神秘之钥 → 魔塔 5F 贤者之证',
+        summary: '归还锄头开启地下通道，拿神秘之钥，击败 15F 大章鱼并解除衰弱，闯过魔塔 1~5F 取【贤者之证】，14F 鉴定达成 Lv1（敏捷=10）。',
+        guardrail: '取证与打自己前压攻 ≤ 246，确保地下铁骑士可零伤长回合吸血！',
+      },
+      {
+        id: 2, title: '阶段 3 · 地下滚雪球：B5F/B7F 与贤者 Lv2→Lv3', shortTitle: '贤者 Lv2/3',
+        subtitle: '蓝骑士/灵骨架/蓝卫吸血 → B7F → 贤者 Lv3',
+        summary: '解锁 B5F 金币商店与 B7F 经验商店，依次压攻吸完蓝骑士、灵骨架与蓝卫，拿宝石剑与 10×随意门，进魔塔 6F 提速至敏捷 11，一路冲至 LV 35 回 15F 觉醒【贤者 Lv3】！',
+        guardrail: '经验集中投给 B7F 升 3 级；尽量保留黄金骑士留待后期衰弱窗口收割！',
+      },
+      {
+        id: 3, title: '阶段 4 · 灵骷髅大收割与魔塔 7F (AGI=15)', shortTitle: '灵骷髅收割',
+        subtitle: 'ATK≤561 / DEF 602~627 → 13 灵骷髅 → 灵光剑',
+        summary: '凭借保留的 25 防御临界，在攻 ≤ 561、防 602~627 黄金窗口狂吸 13 只灵骷髅兵（每只回血 +25,298！），随后夺取 B17F【灵光剑】并进魔塔 7F 提速至敏捷 15。',
+        guardrail: '严守攻 ≤ 561、防 ≤ 602+dc 直至 13 只灵骷髅兵全部吸完（取灵光剑后解锁）！',
+      },
+      {
+        id: 4, title: '阶段 5 · 近卫骑士 · 水银人 · 巨龙与神剑', shortTitle: '巨龙与神剑',
+        subtitle: '预留 B15/B20 近卫 → 水银人 → B10F 巨龙 → 5 神剑',
+        summary: '在攻 ≤ 677、防 737~762 收割必经近卫骑士（刻意保留 B15F/B20F 7 只近卫留作终局二次衰弱大餐！），再以攻 ≤ 668 扫荡水银人与 B10F 巨龙，夺取 5 把【神剑之证】！',
+        guardrail: '严守攻 ≤ 668 直至 B10F 巨龙阵亡，保证巨龙 1 伤长回合狂回 +6.1 万血！',
+      },
+      {
+        id: 5, title: '阶段 6 · 剑王狂吸与 B24F 提速 (AGI=19)', shortTitle: '剑王与提速',
+        subtitle: '5×神剑破关 → AGI=16 剑王/高守 → AGI=19',
+        summary: '巧用 5 次神剑破关 B20~B22，先取 B14F 绿宝石至敏捷 16，精确控攻 760~770 收割 15 只剑王与全部高级守卫（单段暴涨 340 万血！），再闯 B24F 拿加速之翼达敏捷 19。',
+        guardrail: '剑王阶段严守攻 ≤ 770；拿 B24F 加速之翼后严守攻 ≤ 931 对齐后期毒龙窗口！',
+      },
+      {
+        id: 6, title: '阶段 7 · 毒龙 · 首次衰弱收割与趁毒白嫖', shortTitle: '毒龙与衰弱1',
+        subtitle: '满敏 20 → 灵武士留兵 → 衰弱1 → 毒龙 & 勇者剑',
+        summary: '高防收毒蝙蝠并延后 3 只富余毒骷髅；拿 B23 绿宝石满敏捷 20 吸完毒丧尸与灵武士（单击留重生灵骷髅！）；触发【首次衰弱】收割 7 只重生灵骷髅 + 7 只黄金骑士；先开 B10(5,5) 蓝门拿免费蓝钥实现 0 蓝钥损耗，随后拿勇者盾、吸干魔塔 9F 毒龙 (+18.2万) 取勇者剑，并趁毒在 1400 高防下白嫖延后的毒骷髅（每只反回 +105 血！）！',
+        guardrail: '拿勇者之剑前必须死锁攻 ≤ 931、防 1399~1410，并保留 7 只预留近卫等待二次衰弱！',
+      },
+      {
+        id: 7, title: '阶段 8 · 二次衰弱近卫 · 双圣水 ×4 与决战魔王', shortTitle: '衰弱2/决战',
+        subtitle: '衰弱2 收 7 近卫 → 圣光盾 → ×4 破 4,077 万 → 魔王',
+        summary: '拿到勇者剑后立即触发【二次衰弱】（实攻 527 / 实防 739）一举收割全部 7 只预留近卫骑士（+27 万原始血量 = 终局 +109 万血！）；再收 B15F 圣光盾，按 3F(161)/B5F(157) 精确对齐 攻=1049、防=1490，连喝双圣水血量 ×4 突破 4,077 万！直闯 B25F 吸干魔王·格勒第，达成 41,674,295 HP 冠军真结局！',
+        guardrail: '最终以 41,674,295 HP（LV 75 · ATK 1051 · DEF 1492 · 0 蓝钥浪费）达成极速模式 0-HP 校验新纪录！',
+      },
+    ],
+  },
   {
     key: 'brave',
     name: '勇者之证',
@@ -283,7 +412,14 @@ const EMBLEM_CONFIGS = [
 
 function buildGuide(cfg) {
   const route = JSON.parse(fs.readFileSync(path.join(dataDir, cfg.routeFile), 'utf8'));
-  const h5route = fs.readFileSync(path.join(dataDir, cfg.h5routeFile), 'utf8').trim();
+  let h5route;
+  if (cfg.writeH5Route) {
+    h5route = encodeH5Route(route);
+    fs.writeFileSync(path.join(dataDir, cfg.h5routeFile), h5route, 'utf8');
+    console.log(`Wrote ${cfg.h5routeFile} (${h5route.length.toLocaleString()} chars)`);
+  } else {
+    h5route = fs.readFileSync(path.join(dataDir, cfg.h5routeFile), 'utf8').trim();
+  }
   const e = new MagicTowerEngine(gameData);
   e.recordUndo = false;
 
@@ -301,6 +437,16 @@ function buildGuide(cfg) {
   let sawMota9Sword5 = false;
 
   function computePhase() {
+    if (cfg.key === 'sage') {
+      if (sawMota9Sword5 || sawSuperPotion || e.floor === 'base25' || e.floor === 'MOTA8') return 7;
+      if (e.agi >= 19) return 6;
+      if (e.items.knife > 0 || e.items.I337 > 0) return 5;
+      if (e.atkCritical >= 100) return 4;
+      if (e.proofLv >= 3) return 3;
+      if (e.proof) return 2;
+      if (e.items.pickaxe > 0 || e.floor.startsWith('base') || e.floor.startsWith('MOTA')) return 1;
+      return 0;
+    }
     if (sawSuperPotion) return 7;
     if (e.floor === 'base25' || e.floor === 'MOTA8') return 7;
     if (sawMota9Sword5) return 6;
@@ -435,10 +581,10 @@ function buildGuide(cfg) {
       const bid = info.id;
       const cls = info.cls;
 
-      // Check direct NPC shop bump
+      // Check direct NPC shop bump (note: main15(9,1) upgrades Sage Lv2 -> Lv3 at LV>=35 instead of opening keyAcquirer!)
       let shopNpc = SHOP_NPC_COORDS.get(`${cf}:${nx},${ny}`) || null;
       if (cf === 'main2' && nx === 6 && ny === 2 && e.items.pickaxe === 0) shopNpc = 'keyShop';
-      if (cf === 'main15' && nx === 9 && ny === 1) shopNpc = 'keyAcquirer';
+      if (cf === 'main15' && nx === 9 && ny === 1 && !(e.proofType === 'sage' && e.proofLv === 2 && e.lv >= 35)) shopNpc = 'keyAcquirer';
 
       if (shopNpc) {
         const hpBefore = e.hp;

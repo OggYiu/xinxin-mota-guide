@@ -1,4 +1,4 @@
-// Interactive Optimal Path Guide Controller (38,931,109 HP Sage Lv3 Champion Route)
+// Interactive Optimal Path Guide Controller (41,674,295 HP Sage Lv3 Champion Route)
 // Features:
 // - Compact v2 guide_steps.json + RLE route decoder (<1ms startup, 3.5x smaller download)
 // - Lazy-cached Phase 1-8 state snapshots (<0.1ms instant Phase jump & step seek!)
@@ -700,17 +700,18 @@ export class OptimalPathGuide {
           warnings.push(`当前攻击 ${e.atk} > 246，会提前打破铁骑士吸血窗口！`);
         }
       } else if (pid === 3) {
-        if (e.atkCritical < 100 && e.proofLv === 3) {
+        const soldiersPending = e.getBlock('base14', 2, 4) !== 0 || e.getBlock('base14', 6, 4) !== 0;
+        if (e.atkCritical < 100 && e.proofLv === 3 && soldiersPending) {
           if (e.atk > 561) warnings.push(`攻击 ${e.atk} > 561！超过灵骷髅兵 1 伤吸血上限！`);
-          if (e.def > 622) warnings.push(`防御 ${e.def} > 622！灵骷髅兵防御超出最优窗口！`);
+          if (e.def > 602 + e.defCritical) warnings.push(`防御 ${e.def} > ${602 + e.defCritical}！灵骷髅兵防御超出最优窗口！`);
         }
       } else if (pid === 4) {
         if (e.getBlock('base10', 6, 9) === 257 && e.atk > 668) {
           warnings.push(`攻击 ${e.atk} > 668！会破坏 B10F 巨龙 1 伤长回合吸血！`);
         }
       } else if (pid === 5) {
-        if (e.agi < 19 && e.atk > 930) {
-          warnings.push(`攻击 ${e.atk} > 930！将破坏后期毒龙 931 精确窗口！`);
+        if (e.agi < 19 && e.atk > 931) {
+          warnings.push(`攻击 ${e.atk} > 931！将破坏后期毒龙 931 精确窗口！`);
         }
       } else if (pid === 6) {
         if (e.getBlock('MOTA9', 6, 6) === 336 && e.atk > 931) {
