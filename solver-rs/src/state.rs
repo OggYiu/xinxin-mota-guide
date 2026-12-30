@@ -545,16 +545,17 @@ impl GameState {
         }
         self.push_act(Action::Shop(sid as u8));
         self.active_shop = sid as u8;
-        for &ch in choices {
-            if !self.apply_shop_choice(sid as u8, ch) {
-                return false;
-            }
-        }
         let leave: i8 = match sid {
             SHOP_ACQ => 3,
             SHOP_DOOR => 1,
             _ => -1,
         };
+        for &ch in choices {
+            if !self.apply_shop_choice(sid as u8, ch) {
+                let _ = self.apply_shop_choice(sid as u8, leave);
+                return false;
+            }
+        }
         self.apply_shop_choice(sid as u8, leave)
     }
 

@@ -5,6 +5,7 @@ mod graph_opt;
 mod materialize;
 mod neural_mc;
 mod path;
+mod sage_wr;
 mod solver;
 mod state;
 
@@ -22,6 +23,7 @@ use graph_opt::{solve_graph, GraphGenome};
 use materialize::materialize_graph_plan;
 use neural_mc::{run_neural_mc_optimize, NeuralMcConfig};
 use path::SearchScratch;
+use sage_wr::{run_sage_wr_optimize, run_stage_neg1_beam};
 use solver::{solve_combat_emblem, Genome, XorShift64};
 use state::{GameState, DIR_DOWN, DIR_LEFT, DIR_RIGHT, DIR_UP};
 
@@ -572,6 +574,48 @@ fn main() {
                 }
             }
             run_graph_optimize(wd, emb, trials, threads, out_path);
+        }
+        "neg1-dp" => {
+            let mut start_act = 1178usize;
+            let mut max_hp = 4u8;
+            let mut max_lv7 = 1u8;
+            let mut max_def7 = 14u8;
+            let mut beam = 80usize;
+            let mut no_shield3 = false;
+            let mut out_prefix = "../kagg-trainer/results/prefix_neg1".to_string();
+            let mut prefix_path = "../data/route_optimal.json".to_string();
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--start" | "--start-act" => { start_act = args[i + 1].parse().unwrap(); i += 2; }
+                    "--max-hp" => { max_hp = args[i + 1].parse().unwrap(); i += 2; }
+                    "--max-lv7" => { max_lv7 = args[i + 1].parse().unwrap(); i += 2; }
+                    "--max-def7" => { max_def7 = args[i + 1].parse().unwrap(); i += 2; }
+                    "--beam" => { beam = args[i + 1].parse().unwrap(); i += 2; }
+                    "--no-shield3" => { no_shield3 = true; i += 1; }
+                    "--out" | "--out-prefix" => { out_prefix = args[i + 1].clone(); i += 2; }
+                    "--prefix" => { prefix_path = args[i + 1].clone(); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            run_stage_neg1_beam(wd, &prefix_path, start_act, max_hp, max_lv7, max_def7, beam, no_shield3, &out_prefix);
+        }
+        "sage-wr" => {
+            let mut trials = 400usize;
+            let mut threads = thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
+            let mut out_path: Option<String> = None;
+            let mut prefix_path = "../data/route_optimal.json".to_string();
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--trials" => { trials = args[i + 1].parse().unwrap(); i += 2; }
+                    "--threads" => { threads = args[i + 1].parse().unwrap(); i += 2; }
+                    "--out" => { out_path = Some(args[i + 1].clone()); i += 2; }
+                    "--prefix" => { prefix_path = args[i + 1].clone(); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            run_sage_wr_optimize(wd, &prefix_path, trials, threads, out_path);
         }
         "optimize" => {
             let emb = match args.get(2).map(|s| s.as_str()).unwrap_or("brave") {

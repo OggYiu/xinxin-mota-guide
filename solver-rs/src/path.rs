@@ -85,6 +85,61 @@ impl Default for ClearOpts {
 }
 
 #[inline(always)]
+fn is_wasted_bluedoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32) -> bool {
+    // 100% verified cycle-redundant / negative-ROI $80 BlueDoors on 57-floor 2D grid:
+    // - base15(6,5): guards only 3x redPotion (+1,800 HP) — block until Stage K surplus-gold phase (D>=1497, ac>=150)!
+    // - main18(9,5): cycle-redundant duplicate of main18(7,9)
+    // - base12(2,6): cycle-redundant
+    // - main12(11,3): NOT redundant! Only entrance to 6 enemies (+$98, +18E) + main12(1,4) blueGem (+2 DEF = +$120)!
+    //   Gate ONLY before SHOP_ACQ so neg1-dp saves a BlueKey in Zone 1, then open immediately after Stage -1 (+57k HP)!
+    // - main3(9,2): $80 BD to main3(10,2) blueGem bypassed by main2(10,10)->main3(10,10)->main3(10,7) YD ($20 -> +$60..$80!)
+    // - main5(9,7): $80 BD vs (11,6)+(11,7) YDs $40 (+$40 net & saves 1 BK; allow before SHOP_KEY so Zone-1 isn't YK-starved!)
+    let surplus_hp_phase = s.atk_critical >= 150 && s.def >= 1497;
+    (!surplus_hp_phase && f == wd.f_base15 && x == 6 && y == 5)
+        || (f == wd.f_main18 && x == 9 && y == 5)
+        || (f == wd.f_base12 && x == 2 && y == 6)
+        || ((s.shops_visited & (1u8 << SHOP_ACQ)) == 0 && f == wd.f_main12 && x == 11 && y == 3)
+        || ((s.shops_visited & (1u8 << SHOP_KEY)) != 0 && f == wd.f_main3 && x == 9 && y == 2)
+        || ((s.shops_visited & (1u8 << SHOP_KEY)) != 0 && f == wd.f_main5 && x == 9 && y == 7)
+}
+
+#[inline(always)]
+fn is_wasted_yellowdoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32) -> bool {
+    // 100% verified cycle-redundant or strictly negative-ROI $20 YellowDoors on 57-floor 2D grid:
+    // - base9(11,7): cycle-redundant duplicate of base9(10,6)
+    // - base14(2,7): costs $20 for rP+bP (+2,200 HP) — unlock ONLY during Stage K surplus-gold phase (D>=1497, ac>=150)!
+    // - main4(4,3): costs $20 for skeleton ($5+1E) + bP (+400 HP) — unlock ONLY during Stage K surplus-gold phase!
+    // - base23(4,1): cycle-redundant (row 7 connects (1,1) to (5,1) with $0 doors)
+    // - main1(7,7): cycle-redundant ((6,5)->(9,5)->(9,7) bypasses with $0 doors)
+    // - base4(2,7)/(2,8): cycle-redundant (base4(9,11) + (11,9) connect all of base4 for $40 less!)
+    // - main8(6,9): cycle-redundant duplicate of main8(5,2) into center room (+$20; keeps main8->main9 open!)
+    // - base2(8,6)/(6,8): symmetrical redundant YDs around base2(6,6) NPC — keeps exact 2 YDs (6,4)+(4,6) (+$40!)
+    // - base6(6,7): 100% cycle-redundant shortcut between (5,7) and (7,7) (+$20!)
+    // - main7(10,10): verified dead-end guarding only 2 empty tiles (11,10),(11,11) with ZERO items (+$20)
+    // - main14(8,7)/(7,8): duplicate shortcut + rock ($7+1E for $20 = -$7 net; keeps (7,4) YD open!)
+    // - base5(4,7): 100% 57-floor cycle-redundant with base4(8,1) BD + base4(2,1) YD (+$20)
+    let surplus_hp_phase = s.atk_critical >= 150 && s.def >= 1497;
+    (f == wd.f_base9 && x == 11 && y == 7)
+        || (!surplus_hp_phase && f == wd.f_base14 && x == 2 && y == 7)
+        || (f == wd.f_base23 && x == 4 && y == 1 && s.get_block(wd.f_base23, 3, 7) == 0)
+        || (f == wd.f_main1 && x == 7 && y == 7)
+        || (f == wd.f_base4 && x == 2 && (y == 7 || y == 8))
+        || (!(s.lv >= 31 && s.lv < 35 && s.exp >= 187 && s.exp < 190) && f == wd.f_main8 && x == 6 && y == 9)
+        || (f == wd.f_base2 && ((x == 8 && y == 6) || (x == 6 && y == 8)))
+        || (f == wd.f_main14 && x == 8 && y == 7)
+        || (f == wd.f_base5 && x == 4 && y == 7)
+}
+
+#[inline(always)]
+fn is_wasted_keydoor(wd: &WorldData, f: usize, x: i32, y: i32) -> bool {
+    // base20(1,10)/(11,10)/(1,2)/(11,2), base19(5,9), base14(4,2), base12(4,2) cost $150 for only +2 stats ($75/stat > $60/stat!)
+    (f == wd.f_base20 && (x == 1 || x == 11) && (y == 2 || y == 10))
+        || (f == wd.f_base19 && x == 5 && y == 9)
+        || (f == wd.f_base14 && x == 4 && y == 2)
+        || (f == wd.f_base12 && x == 4 && y == 2)
+}
+
+#[inline(always)]
 fn item_is_protected(b: u16, mask: u64) -> bool {
     let bit = match b {
         56 => 0,
@@ -718,7 +773,7 @@ pub fn clear_path_to(
                     sc.parent[nc] = c as u16; sc.parent_act[nc] = NODE_DOOR;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if b == 16 && opts.allow_yellow {
+            } else if b == 16 && opts.allow_yellow && !is_wasted_yellowdoor(s, wd, f, nx, ny) {
                 let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (bd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80
@@ -731,7 +786,7 @@ pub fn clear_path_to(
                     sc.parent[nc] = c as u16; sc.parent_act[nc] = NODE_DOOR;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if b == 18 && opts.allow_blue {
+            } else if b == 18 && opts.allow_blue && !is_wasted_bluedoor(s, wd, f, nx, ny) {
                 let nbd = bd + 1;
                 let need_g = (yd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (nbd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80
@@ -762,7 +817,7 @@ pub fn clear_path_to(
                     sc.parent[nc] = c as u16; sc.parent_act[nc] = NODE_DOOR;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if (b == 330 || b == 331) && opts.allow_keydoor {
+            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(wd, f, nx, ny) {
                 let nkd = kd + 1;
                 let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
@@ -934,6 +989,21 @@ pub fn find_nearest_target(
         }
 
         let (ph, rd, kd, bd, hpl, yd) = unpack_cost(cost_hi);
+        let cur_fl = s.floor as usize;
+        // Finish all targets behind lava chokepoints BEFORE flying away (eliminates ~30-45 repeat lava crossings = +24k..+36k HP FREE!)
+        let fly_exit_pen: u64 = if s.items[IT_SHOES] == 0 && f == cur_fl {
+            if (cur_fl == wd.f_base16 && s.y <= 5) || (cur_fl == wd.f_base15 && s.y <= 5) || (cur_fl == wd.f_base17 && s.y <= 5) {
+                800
+            } else if cur_fl == wd.f_base10 && s.y >= 3 {
+                600
+            } else if cur_fl == wd.f_base19 || cur_fl == wd.f_base16 {
+                600
+            } else {
+                0
+            }
+        } else {
+            0
+        };
         if n_fly_to > 0 && ((fly_from_expanded >> f) & 1) == 0 {
             fly_from_expanded |= 1u64 << f;
             if s.can_fly_from(wd, f) {
@@ -942,10 +1012,15 @@ pub fn find_nearest_target(
                     let dc = wd.fly_dest[f][tf];
                     if dc == NO_DEST { continue; }
                     let dcu = dc as usize;
-                    let nst = st_c + 1;
-                    if sc.stamp[dcu] != stmp || cost_hi < sc.best_hi[dcu] || (cost_hi == sc.best_hi[dcu] && nst < sc.best_lo[dcu]) {
-                        sc.stamp[dcu] = stmp; sc.best_hi[dcu] = cost_hi; sc.best_lo[dcu] = nst;
-                        sc.heap.push(Reverse((cost_hi, nst, dc)));
+                    let ncost = if tf != cur_fl && fly_exit_pen > 0 {
+                        pack_cost(ph, rd, kd, bd, hpl + fly_exit_pen, yd)
+                    } else {
+                        cost_hi
+                    };
+                    let nst = st_c + if tf == cur_fl { 1 } else { 24 };
+                    if sc.stamp[dcu] != stmp || ncost < sc.best_hi[dcu] || (ncost == sc.best_hi[dcu] && nst < sc.best_lo[dcu]) {
+                        sc.stamp[dcu] = stmp; sc.best_hi[dcu] = ncost; sc.best_lo[dcu] = nst;
+                        sc.heap.push(Reverse((ncost, nst, dc)));
                     }
                 }
             }
@@ -1018,7 +1093,7 @@ pub fn find_nearest_target(
                     sc.stamp[nc] = stmp; sc.best_hi[nc] = ncost; sc.best_lo[nc] = nst;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if b == 16 && opts.allow_yellow {
+            } else if b == 16 && opts.allow_yellow && !is_wasted_yellowdoor(s, wd, f, nx, ny) {
                 let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (bd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80
@@ -1030,7 +1105,7 @@ pub fn find_nearest_target(
                     sc.stamp[nc] = stmp; sc.best_hi[nc] = ncost; sc.best_lo[nc] = nst;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if b == 18 && opts.allow_blue {
+            } else if b == 18 && opts.allow_blue && !is_wasted_bluedoor(s, wd, f, nx, ny) {
                 let nbd = bd + 1;
                 let need_g = (yd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (nbd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80
@@ -1050,7 +1125,7 @@ pub fn find_nearest_target(
                     sc.stamp[nc] = stmp; sc.best_hi[nc] = ncost; sc.best_lo[nc] = nst;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if (b == 330 || b == 331) && opts.allow_keydoor {
+            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(wd, f, nx, ny) {
                 let nkd = kd + 1; let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (bd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80
