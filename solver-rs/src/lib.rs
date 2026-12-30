@@ -1,3 +1,4 @@
+pub mod brave_wr;
 pub mod combat;
 pub mod data;
 pub mod graph;
@@ -6,5 +7,6 @@ pub mod materialize;
 pub mod neural_mc;
 pub mod path;
 pub mod rl_env;
+pub mod sage_wr;
 pub mod solver;
 pub mod state;

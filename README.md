@@ -43,7 +43,7 @@
 | 徽章路线 | 官方结局 | 最终体力 HP | 终局属性 | 动作数 / 官方录像 |
 |---|---|---:|---|---|
 | **贤者之证（Sage）** | `贤者之证（最高血量）` | **`41,688,615 HP`** *(Beam-DP + 24核进化)* | `LV 75 · ATK 1051(150) · DEF 1492(5) · AGI 20 · $45 · EXP 10` | `11,021` 步 · `data/route_optimal.h5route` (`6,724` 字符) |
-| **勇者之证（Brave）** | `勇者之证（最高血量）` | **`125,675 HP`** *(Neural+NRPA)* | `LV 81 · ATK 1087(150) · DEF 1161(5) · AGI 15 · $172 · EXP 20` | `10,977` 步 · `data/route_brave.h5route` (`6,488` 字符) |
+| **勇者之证（Brave）** | `勇者之证（最高血量）` | **`183,879 HP`** *(24核精准2D网格进化)* | `LV 76 · ATK 1066(150) · DEF 1159(15) · AGI 15 · $91 · EXP 12` | `9,549` 步 · `data/route_brave.h5route` (`5,740` 字符) |
 | **霸者之证（Tyrant）** | `霸者之证（最高血量）` | **`46,862 HP`** *(Neural+NRPA)* | `LV 79 · ATK 1313(150) · DEF 1031(15) · AGI 15 · $100 · EXP 13` | `10,924` 步 · `data/route_tyrant.h5route` (`6,488` 字符) |
 
 ---
@@ -78,11 +78,14 @@ cargo build --release
 ./target/release/xinxin-opt graph-opt brave  --trials 60000 --threads 24 --out ../data/route_brave.json
 ./target/release/xinxin-opt graph-opt tyrant --trials 60000 --threads 24 --out ../data/route_tyrant.json
 
-# 4. 24 核神经网络策略 (OpenAI-ES) + 蒙特卡洛 NRPA 联合训练（实测再破纪录！）
+# 4. 24 核全 57 层精准 2D 网格进化 + 坐标上升（勇者之证世界纪录 183,879 HP！）
+./target/release/xinxin-opt brave-wr --prefix ../data/route_optimal.json --prefix-act 2851 --trials 8400 --threads 24 --out ../data/route_brave.json
+
+# 5. 24 核神经网络策略 (OpenAI-ES) + 蒙特卡洛 NRPA 联合训练
 ./target/release/xinxin-opt neural-mc brave  --es-gens 80 --nrpa-iters 16 --threads 24 --out ../data/route_brave.json
 ./target/release/xinxin-opt neural-mc tyrant --es-gens 80 --nrpa-iters 16 --threads 24 --out ../data/route_tyrant.json
 
-# 5. 毫秒级 0-HP 实机校验任意路线
+# 6. 毫秒级 0-HP 实机校验任意路线
 ./target/release/xinxin-opt verify ../data/route_optimal.json
 ./target/release/xinxin-opt verify ../data/route_brave.json
 ./target/release/xinxin-opt verify ../data/route_tyrant.json

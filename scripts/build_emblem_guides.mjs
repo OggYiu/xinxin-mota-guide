@@ -128,6 +128,7 @@ function encodeH5Route(route) {
 }
 
 const SHOP_NPC_COORDS = new Map([
+  ['main0:3,2', 'keyShop'],
   ['main3:4,8', 'moneyShop3F'],
   ['main7:3,10', 'expShop7F'],
   ['base5:10,8', 'moneyShopB5F'],
@@ -297,55 +298,56 @@ const EMBLEM_CONFIGS = [
     routeFile: 'route_brave.json',
     outFile: 'guide_brave.json',
     h5routeFile: 'route_brave.h5route',
-    expected: { hp: 125675, lv: 81, atk: 1087, def: 1161, agi: 15, money: 172, exp: 20 },
+    writeH5Route: true,
+    expected: { hp: 183879, lv: 76, atk: 1066, def: 1159, agi: 15, money: 91, exp: 12 },
     phaseDefs: [
       {
-        id: 0, title: '阶段 1 · 主塔开荒与拿锄头', shortTitle: '主塔开荒',
-        subtitle: 'main0 → main20 假公主',
-        summary: '速通主塔 0F–20F，开启 3F/7F/15F 商店与羽根传送，拿长剑击败假公主取锄头。',
-        guardrail: '优先保黄/蓝钥匙推进主干，卖多余红钥匙滚雪球，留足 HP 击杀假公主。',
+        id: 0, title: '阶段 1 · 主塔极限开荒与假公主', shortTitle: '主塔开荒',
+        subtitle: 'main0 → main20 假公主 & 锄头',
+        summary: '复用极限开荒前段并按未拾装备动态扣减 3F 攻防上限，速拿长剑与铁盾，零冗余买点击败 20F 假公主取锄头。',
+        guardrail: '进 B5F 前严格控制 3F 买点总数（仅买最低达标攻防），把全部后期 3F 廉价次数留给终局 +500 HP！',
       },
       {
         id: 1, title: '阶段 2 · 勇者之证鉴定与地下商店', shortTitle: '勇者/B7F',
         subtitle: 'MOTA5 勇者之证 → B1F–B7F',
-        summary: '交锄头进地下拿神秘之钥，速取 MOTA5【勇者之证】并鉴定 Lv1，解锁 B5F/B7F 商店与 10×随意门。',
-        guardrail: '勇者 Lv1 自带暴击 +5%（共 10%）；Lv20 时留 $500 回 main0(9,2) 升勇者 Lv2！',
+        summary: '交锄头下地下拿神秘之钥，速取 MOTA5【勇者之证】并鉴定 Lv1，解锁 B5F 金币商店、B7F 经验商店与 10×随意门。',
+        guardrail: '解锁 B5F 后严格遵守拉格朗日分工律：B5F 只买攻防、3F 只留给终局买血！Lv20 时回 main0(9,2) 升勇者 Lv2！',
       },
       {
-        id: 2, title: '阶段 3 · 地下推图与灵光剑前筹备', shortTitle: 'B8F–B17F',
-        subtitle: 'B8F–B16F → 宝石剑/魔法护符 → B17F 灵光剑',
-        summary: '开启 B7F +3 LV 滚雪球，清理 B8F–B16F、拿宝石剑与魔法护符，攻克 B17F 夺取【灵光剑】（ac=100）并解锁 MOTA7。',
-        guardrail: 'B16F 魔法护符大幅削减红巫师伤害；拿到 B17F 灵光剑后再清 B18–B19 伤害暴降！',
+        id: 2, title: '阶段 3 · 地下推图与直取灵光剑', shortTitle: 'B8F–B17F',
+        subtitle: 'B8F–B16F → 跳过护符 → B17F 灵光剑 & MOTA7',
+        summary: 'B7F +3 LV 与 B5F 高防滚雪球横扫 B8F–B16F，战略跳过昂贵的 B16F 魔法护符（净省 $700 + 岩浆！），速夺 B17F【灵光剑】（ac=100）并开启 MOTA7。',
+        guardrail: '优先堆防至 895+ 实现白衣武士/红剑士零伤清图，拿到灵光剑后立刻滚起 B18F–B19F 大波金币经验！',
       },
       {
-        id: 3, title: '阶段 4 · 勇者 Lv3 觉醒与 B18F 机关', shortTitle: 'Lv3/B18F',
-        subtitle: 'B14F 勇者 Lv3 → B15F 圣光盾 → B18F–B19F',
-        summary: '升至 Lv35 赴 B14F(2,11) 觉醒【勇者之证 Lv3】（16% 附带 DEF/4 真实伤害！），收 B15F 圣光十字盾/冰护符并清 B18–B19。',
-        guardrail: '务必保留 B18F 与 MOTA7 的两瓶【圣水】到最后阶段再喝，使全部血量翻 4 倍！',
+        id: 3, title: '阶段 4 · 勇者 Lv3 觉醒 · 圣光盾与五神剑', shortTitle: 'Lv3/五神剑',
+        subtitle: 'B14F 勇者 Lv3 → B15F 圣光盾 → B10F 巨龙五神剑',
+        summary: '升至 Lv35 赴 B14F(2,11) 觉醒【勇者之证 Lv3】（16% 附带 DEF/4 真实伤害！），拿 B15F 圣光十字盾、清 B18F 四角机关并斩杀 B10F 魔龙夺取 5 把【神剑之证】。',
+        guardrail: '务必跳过 B15F 冰护符与 MOTA10（省下 6 红钥 + 7 随意门 + 暗黑魔法师战损！），保留两瓶【圣水】至终局 ×4！',
       },
       {
-        id: 4, title: '阶段 5 · 五把神剑残剑与花门', shortTitle: '神剑/花门',
-        subtitle: 'B20F–B23F 收集 5 神剑与 4 花钥匙',
-        summary: '清理 B20F–B23F 收集全部 4 把花钥匙并用 5 次【神剑之证】合成残剑（I337），同时利用“中毒免疫衰弱”连斩毒系/衰弱怪。',
-        guardrail: '中毒时免疫衰弱（攻防敏不减半），趁中毒一次性连斩同层毒骷髅/毒僵尸后再喝一瓶解毒药！',
+        id: 4, title: '阶段 5 · 零神剑通 B20–B24 与三免费随意门', shortTitle: 'B20–B24',
+        subtitle: '满攻零伤扫 23 铁怪 → 3×免费随意门蓝宝石 → 4 花钥匙',
+        summary: '凭高攻零伤硬清全部 23 只铁怪（不浪费一把神剑！净赚 $3,036 + 322 EXP），将省下的 3 把免费随意门全换为 B14F/B20F 蓝宝石（+6 DEF），集齐 4 把花钥匙并在战前扫光零伤毒蝙蝠/毒丧尸。',
+        guardrail: '绝不把神剑浪费在铁怪或高价值后期怪上！保留 1 把随意门供 B25F 终点门使用。',
       },
       {
-        id: 5, title: '阶段 6 · 勇者之剑与勇者之盾', shortTitle: 'M9/M10神装',
-        subtitle: 'MOTA9 毒龙 & MOTA10 暗黑魔法师',
-        summary: '开 B22F 四花门击杀 MOTA9 毒龙取【勇者之剑】（ac=150），并经 10F 密道击杀 MOTA10 暗黑魔法师取【勇者之盾】（dc=5）。',
-        guardrail: '确保攻防临界达到 150 / 5，保留至少 1 把随意门与 1 把黄钥匙用于 B25F 终点门！',
+        id: 5, title: '阶段 6 · 魔塔 9F 毒龙与 MOTA1 零损化剑', shortTitle: '毒龙/化剑',
+        subtitle: 'MOTA9 勇者之剑 → MOTA1 5×史莱姆零损合成残剑',
+        summary: '开启 B22F 四花门击杀 MOTA9 毒龙夺取【勇者之剑】（ac=150），补收 MOTA6 八红血瓶，并将全部 5 把【神剑之证】精准消耗在 MOTA1 预留的 $2/$5 低价值史莱姆上，仅耗 -$40 等效血量即合成残剑（I337）！',
+        guardrail: '把 5 把神剑留给 MOTA1 史莱姆而非毒骷髅/黑骑士，保住全部高掉落后期怪净赚 +16,000+ 终局血量！',
       },
       {
-        id: 6, title: '阶段 7 · 终局全资源联合 DP 灌血', shortTitle: '终局灌血',
-        subtitle: '清卖余钥 → 终局攻防临界与 3F/B5F 买血',
-        summary: '卖光全部富余钥匙，由神经策略 + 终局联合 DP 将最优攻防锁定在 ATK 1087 / DEF 1161，其余全部金币与经验梭哈买血！',
-        guardrail: '勇者 Lv3 靠 +DEF/4 真实伤害只需 ATK≥1052 即可破防魔王，多余金币全买血 ×4 收益远超堆防！',
+        id: 6, title: '阶段 7 · 毒免连斩 · 零伤黑骑士与终局 DP 灌血', shortTitle: '连斩/灌血',
+        subtitle: '毒免扫毒骷髅 → B7F 升防零伤收 7 黑骑士 → 终局联合 DP',
+        summary: '趁中毒免疫衰弱一举连斩全塔毒骷髅，立刻用 B7F +3 LV 将防御推至 1130+ 实现 7 只黑骑士零伤收割，随后卖光全部富余钥匙并由终局联合 DP 锁定最优 ATK 1066 / DEF 1159，余钱全梭哈 3F 买血！',
+        guardrail: '在进入 B24F 与清黑骑士前先花掉 B7F 经验提防至 1130+，终局前仅保留 1 随意门 + 1 黄钥！',
       },
       {
-        id: 7, title: '阶段 8 · 双圣水 ×4 与决战魔王', shortTitle: '决战通关',
-        subtitle: 'B18F/MOTA7 ×4 → B25F 魔王 → MOTA8',
-        summary: '连喝两瓶圣水使体力 ×4（超 17 万血），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 125,675 HP 勇者真结局！',
-        guardrail: '最终以 125,675 HP（LV 81 · ATK 1087 · DEF 1161）达成官方 0-HP 校验勇者之证真结局！',
+        id: 7, title: '阶段 8 · 双圣水 ×4 破 23.5 万血与决战魔王', shortTitle: '决战通关',
+        subtitle: 'B18F/MOTA7 ×4 → B24F 岩浆 → B25F 魔王 → MOTA8',
+        summary: '先喝两瓶圣水使体力 ×4 突破 23.5 万血，再过 B24F 岩浆（战损仅 -450 而非 -1,800！），直闯 B25F 击杀魔王·格勒第，残剑开路进入 MOTA8 达成 183,879 HP 勇者世界纪录真结局！',
+        guardrail: '最终以 183,879 HP（LV 76 · ATK 1066 · DEF 1159 · 3F=185 · B5F=148）达成官方 0-HP 校验勇者之证新纪录！',
       },
     ],
   },
@@ -445,6 +447,16 @@ function buildGuide(cfg) {
       if (e.proofLv >= 3) return 3;
       if (e.proof) return 2;
       if (e.items.pickaxe > 0 || e.floor.startsWith('base') || e.floor.startsWith('MOTA')) return 1;
+      return 0;
+    }
+    if (cfg.key === 'brave') {
+      if (sawSuperPotion || e.floor === 'base25' || e.floor === 'MOTA8') return 7;
+      if (e.items.I337 > 0) return 6;
+      if (sawMota9Sword5 || e.floor === 'MOTA9') return 5;
+      if (e.items.knife > 0 || e.floor === 'base20' || e.floor === 'base21' || e.floor === 'base22') return 4;
+      if (e.atkCritical >= 100) return 3;
+      if (e.shopsVisited.has('expShopB7F')) return 2;
+      if (e.items.pickaxe > 0 || e.floor.startsWith('base') || e.floor.startsWith('MOTA') || e.proof) return 1;
       return 0;
     }
     if (sawSuperPotion) return 7;

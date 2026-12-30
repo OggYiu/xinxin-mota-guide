@@ -98,7 +98,7 @@ console.log(`  All 8 Phase jumps: cold=${dtCold} ms total, warm=${dtWarm} ms tot
 
 // Verify Brave (勇者之证) & Tyrant (霸者之证) compact GUI guides + 8-phase jumps + exact 0-HP parity!
 for (const cfg of [
-  { key: 'brave', routeFile: 'route_brave.json', guideFile: 'guide_brave.json', hp: 125675, lv: 81, atk: 1087, def: 1161, agi: 15, money: 172, exp: 20, ending: '勇者之证（最高血量）' },
+  { key: 'brave', routeFile: 'route_brave.json', guideFile: 'guide_brave.json', hp: 183879, lv: 76, atk: 1066, def: 1159, agi: 15, money: 91, exp: 12, ending: '勇者之证（最高血量）' },
   { key: 'tyrant', routeFile: 'route_tyrant.json', guideFile: 'guide_tyrant.json', hp: 46862, lv: 79, atk: 1313, def: 1031, agi: 15, money: 100, exp: 13, ending: '霸者之证（最高血量）' },
 ]) {
   const rp = path.join(dataDir, cfg.routeFile);

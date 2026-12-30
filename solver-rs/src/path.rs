@@ -94,9 +94,10 @@ fn is_wasted_bluedoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32) -
     //   Gate ONLY before SHOP_ACQ so neg1-dp saves a BlueKey in Zone 1, then open immediately after Stage -1 (+57k HP)!
     // - main3(9,2): $80 BD to main3(10,2) blueGem bypassed by main2(10,10)->main3(10,10)->main3(10,7) YD ($20 -> +$60..$80!)
     // - main5(9,7): $80 BD vs (11,6)+(11,7) YDs $40 (+$40 net & saves 1 BK; allow before SHOP_KEY so Zone-1 isn't YK-starved!)
-    let surplus_hp_phase = s.atk_critical >= 150
-        && s.atk >= 1048
-        && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times));
+    let surplus_hp_phase = (s.proof_type != crate::combat::PROOF_SAGE && s.proof_type != crate::combat::PROOF_NONE)
+        || (s.atk_critical >= 150
+            && s.atk >= 1048
+            && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times)));
     (!surplus_hp_phase && f == wd.f_base15 && x == 6 && y == 5)
         || (f == wd.f_main18 && x == 9 && y == 5)
         || (f == wd.f_base12 && x == 2 && y == 6)
@@ -120,9 +121,10 @@ fn is_wasted_yellowdoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32)
     // - main7(10,10): verified dead-end guarding only 2 empty tiles (11,10),(11,11) with ZERO items (+$20)
     // - main14(8,7)/(7,8): duplicate shortcut + rock ($7+1E for $20 = -$7 net; keeps (7,4) YD open!)
     // - base5(4,7): 100% 57-floor cycle-redundant with base4(8,1) BD + base4(2,1) YD (+$20)
-    let surplus_hp_phase = s.atk_critical >= 150
-        && s.atk >= 1048
-        && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times));
+    let surplus_hp_phase = (s.proof_type != crate::combat::PROOF_SAGE && s.proof_type != crate::combat::PROOF_NONE)
+        || (s.atk_critical >= 150
+            && s.atk >= 1048
+            && (s.def >= 1497 || (s.money < 20 + s.shop_3f_times && s.money < 50 + 2 * s.shop_b5f_times)));
     (f == wd.f_base9 && x == 11 && y == 7)
         || (!surplus_hp_phase && f == wd.f_base14 && x == 2 && y == 7)
         || (f == wd.f_base23 && x == 4 && y == 1 && s.get_block(wd.f_base23, 3, 7) == 0)
@@ -135,7 +137,11 @@ fn is_wasted_yellowdoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32)
 }
 
 #[inline(always)]
-fn is_wasted_keydoor(wd: &WorldData, f: usize, x: i32, y: i32) -> bool {
+fn is_wasted_keydoor(s: &GameState, wd: &WorldData, f: usize, x: i32, y: i32) -> bool {
+    // For Brave (skip_mota10 -> 3 surplus FREE KeyDoors!), allow spending free KDs on +2 DEF blueGem corners!
+    if s.proof_type == crate::combat::PROOF_BRAVE && s.items[IT_KEYDOOR] >= 2 {
+        return false;
+    }
     // base20(1,10)/(11,10)/(1,2)/(11,2), base19(5,9), base14(4,2), base12(4,2) cost $150 for only +2 stats ($75/stat > $60/stat!)
     (f == wd.f_base20 && (x == 1 || x == 11) && (y == 2 || y == 10))
         || (f == wd.f_base19 && x == 5 && y == 9)
@@ -821,7 +827,7 @@ pub fn clear_path_to(
                     sc.parent[nc] = c as u16; sc.parent_act[nc] = NODE_DOOR;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(wd, f, nx, ny) {
+            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(s, wd, f, nx, ny) {
                 let nkd = kd + 1;
                 let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
@@ -1129,7 +1135,7 @@ pub fn find_nearest_target(
                     sc.stamp[nc] = stmp; sc.best_hi[nc] = ncost; sc.best_lo[nc] = nst;
                     sc.heap.push(Reverse((ncost, nst, nc as u16)));
                 }
-            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(wd, f, nx, ny) {
+            } else if (b == 330 || b == 331) && opts.allow_keydoor && !is_wasted_keydoor(s, wd, f, nx, ny) {
                 let nkd = kd + 1; let nyd = yd + 1;
                 let need_g = (nyd as i32 - s.items[IT_YELLOW_KEY] as i32).max(0) * 20
                     + (bd as i32 - s.items[IT_BLUE_KEY] as i32).max(0) * 80

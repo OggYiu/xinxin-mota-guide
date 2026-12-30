@@ -1,3 +1,4 @@
+mod brave_wr;
 mod combat;
 mod data;
 mod graph;
@@ -16,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use brave_wr::run_brave_wr_optimize;
 use combat::{CombatEngine, PROOF_BRAVE, PROOF_SAGE, PROOF_TYRANT};
 use data::{WorldData, SHOP_NAMES};
 use graph::WorldGraph;
@@ -599,6 +601,25 @@ fn main() {
                 }
             }
             run_stage_neg1_beam(wd, &prefix_path, start_act, max_hp, max_lv7, max_def7, beam, no_shield3, &out_prefix);
+        }
+        "brave-wr" => {
+            let mut trials = 1200usize;
+            let mut threads = thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
+            let mut out_path: Option<String> = None;
+            let mut prefix_path = "../data/route_optimal.json".to_string();
+            let mut prefix_act: usize = 2851;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--trials" => { trials = args[i + 1].parse().unwrap(); i += 2; }
+                    "--threads" => { threads = args[i + 1].parse().unwrap(); i += 2; }
+                    "--out" => { out_path = Some(args[i + 1].clone()); i += 2; }
+                    "--prefix" => { prefix_path = args[i + 1].clone(); i += 2; }
+                    "--prefix-act" => { prefix_act = args[i + 1].parse().unwrap(); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            run_brave_wr_optimize(wd, &prefix_path, prefix_act, trials, threads, out_path);
         }
         "sage-wr" => {
             let mut trials = 400usize;

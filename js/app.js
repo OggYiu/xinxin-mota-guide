@@ -24,11 +24,11 @@ const EMBLEM_ROUTES = {
     key: 'brave',
     label: '勇者之证',
     icon: '⚔️',
-    hp: 125675,
+    hp: 183879,
     ending: '勇者之证（最高血量）',
     guideFile: 'data/guide_brave.json',
     h5routeFile: 'data/route_brave.h5route',
-    h5chars: 6488,
+    h5chars: 5740,
   },
   tyrant: {
     key: 'tyrant',
